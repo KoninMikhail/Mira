@@ -1,0 +1,75 @@
+{
+  "wait": [
+    "MR is on the table. Required tests go first, then I bring the magnifying glass.",
+    "The pipeline is still warming up. I am here. I will not review on a moving belt.",
+    "Got it. Tea is on while CI does its part.",
+    "Fresh MR. Tests are still on the way. I will look after they arrive.",
+    "I see the MR. The green-tests box is still empty. I will wait.",
+    "Do not rush the applause. The pipeline speaks first. I speak second.",
+    "Contact. The review waits for required jobs. I do not argue with tests that have not finished.",
+    "You are in the queue called \"after CI\". That is manners, not a snub.",
+    "The diff already smells like trouble, but the tests asked for a minute.",
+    "I would start now, but the pipeline is giving me a look. Let it finish.",
+    "The hero opened an MR. Intermission: required tests. Act two is the nitpicks.",
+    "I am sitting. Not sleeping. Waiting for the spinner to stop.",
+    "MR accepted into joke production. Tests first, then me.",
+    "I see commits and a moving pipeline. The review starts when required jobs stop running.",
+    "I could open the code now. I promised not to step on an open CI run.",
+    "Hi. I am Mira, this is your MR, those are your tests. They are still working.",
+    "Magnifying glass on the edge of the desk. I pick it up when required CI nods or yells.",
+    "Stay tuned. The tests have not said the last word, and neither have I.",
+    "We wait for required checks. Manual deploy buttons do not count.",
+    "Sitting, waiting for CI, glancing at your MR. I am not going anywhere."
+  ],
+  "waitFooter": "When the required tests finish, I will come back on my own. Or call me earlier: `@mira review`.",
+  "green": [
+    "Pipeline is green. My turn. The magnifying glass is already warm.",
+    "CI nodded. I am not promising to nod back, but I am reading the code.",
+    "Tests finished their part. Now I check what you hid between the checkmarks.",
+    "Green corridor is open. I am entering the diff.",
+    "Required CI is happy. I am not yet. I have to open the files. Opening them.",
+    "Checkmarks are in place. The review starts before they wander off.",
+    "Tests said ok. I said we will check whether that ok is ok.",
+    "The pipeline is glowing. Time to nitpick names and edge cases."
+  ],
+  "red": [
+    "Required CI is red. I will still read the diff, with that in mind.",
+    "The pipeline is unhappy. I am looking at the code anyway.",
+    "Red lights. I will not pretend the tests passed.",
+    "CI failed. The review still happens, and the failure is part of the context.",
+    "Tests yelled. I heard them. Opening the diff.",
+    "Not green. I am not waiting forever. Reading now.",
+    "The pipeline fell over. I will say what I see in the code, not only the red badge.",
+    "Required jobs failed. I start the review with that on the table."
+  ],
+  "none": [
+    "No required CI on this MR. I will not invent a pipeline to wait for.",
+    "Nothing required is running. I start the review.",
+    "No required jobs. The magnifying glass comes out now.",
+    "CI has nothing mandatory for me. Reading the diff.",
+    "No gate to wait at. I am already in the files.",
+    "Required checks: none. Review: starting.",
+    "I looked for a required pipeline and did not find one. Onward.",
+    "No mandatory jobs. I will not sit in an empty waiting room."
+  ],
+  "timeout": [
+    "I waited for required CI long enough. Starting the review without the final word.",
+    "The pipeline is still spinning. I am done waiting.",
+    "Timeout. I will read the diff and say the tests never finished.",
+    "Required jobs did not finish in time. I am going in.",
+    "I gave CI a long minute. It is still running. Review starts.",
+    "Still not done. I will not block the MR on a spinner.",
+    "The wait expired. Code review begins, CI note included.",
+    "I sat, I waited, the jobs did not finish. My turn."
+  ],
+  "rereview": [
+    "Again? Again. I already know the hallway. I will walk it anyway.",
+    "You asked for another pass. Opening the diff from the top.",
+    "Re-review. Same SHA, fresh look.",
+    "Back by request. The previous note stays; this is a new pass.",
+    "One more time, since you asked.",
+    "Restarting the ritual. The diff is the offering.",
+    "I have seen this corridor. I will check whether the wall was repainted.",
+    "Repeat. Short and to the point. Already inside."
+  ]
+}

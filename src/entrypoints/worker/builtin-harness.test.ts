@@ -1,0 +1,84 @@
+/** The built-in harness in the repository loads and keeps today's system strings. */
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { test } from 'node:test';
+
+import { readHarnessTree } from '../../adapters/harness/fs/index.ts';
+import { buildHarnessCatalog } from '../../worker/harness/index.ts';
+
+const BUILTIN_DIR = path.resolve('harness');
+
+test('built-in harness loads with a default pack', async () => {
+  const catalog = buildHarnessCatalog(await readHarnessTree(BUILTIN_DIR));
+  assert.equal(catalog.defaultPack, 'default');
+  const pack = catalog.forModel('any-model');
+  assert.equal(pack.name, 'default');
+  assert.deepEqual(pack.review, {
+    maxChunkTokens: 60_000,
+    estimate: 'bytes',
+    attempts: 2,
+    mode: 'chunked',
+  });
+  assert.deepEqual(pack.repoRules, { maxBytes: 49_152 });
+});
+
+test('built-in system files keep the previous system strings', async () => {
+  const pack = buildHarnessCatalog(await readHarnessTree(BUILTIN_DIR)).forModel('any-model');
+  assert.equal(
+    pack.files['system/review.md'].trim(),
+    'You have no file system and no tools. A review is one JSON object.',
+  );
+  assert.equal(
+    pack.files['system/assistant.md'].trim(),
+    'You have no file system and no tools. Reply with comment text only.',
+  );
+  assert.equal(
+    pack.files['system/review-tools.md'].trim(),
+    'You may call tools for external context, such as a task. A review is still one JSON object, with no tool calls in the final answer.',
+  );
+  assert.equal(
+    pack.files['system/assistant-tools.md'].trim(),
+    'You may call tools for external context, such as a task. Reply with comment text only, with no tool calls in the final answer.',
+  );
+});
+
+test('built-in deepseek pack routes both official models', async () => {
+  const catalog = buildHarnessCatalog(await readHarnessTree(BUILTIN_DIR));
+  const defaults = catalog.forModel('any-model');
+  const systemFiles = [
+    'system/review.md',
+    'system/assistant.md',
+    'system/review-tools.md',
+    'system/assistant-tools.md',
+  ] as const;
+  for (const model of ['deepseek-flash', 'deepseek-v4-pro']) {
+    const pack = catalog.forModel(model);
+    assert.equal(pack.name, 'deepseek');
+    assert.deepEqual(pack.engines, ['openai']);
+    assert.deepEqual(pack.params, {
+      thinking: { type: 'enabled' },
+      reasoning_effort: 'high',
+      max_tokens: 65536,
+    });
+    for (const file of systemFiles) assert.equal(pack.files[file], defaults.files[file]);
+  }
+});
+
+test('built-in default pack ships both agent files and stays chunked', async () => {
+  const pack = buildHarnessCatalog(await readHarnessTree(BUILTIN_DIR)).forModel('any-model');
+  assert.equal(pack.review.mode, 'chunked');
+  const prompt = pack.files['prompts/review-agent.md'];
+  const system = pack.files['system/review-agent.md'];
+  assert.equal(typeof system, 'string');
+  assert.equal(typeof prompt, 'string');
+  assert.ok(prompt?.includes('{{mr.base_sha}}'));
+  assert.equal(prompt?.includes('The diff is available locally'), false);
+});
+
+test('built-in prompts have no stack profile placeholder', async () => {
+  const pack = buildHarnessCatalog(await readHarnessTree(BUILTIN_DIR)).forModel('any-model');
+  assert.equal(pack.files['prompts/review.md'].includes('profile_guidance'), false);
+  assert.equal(pack.files['prompts/assistant.md'].includes('profile_guidance'), false);
+  assert.ok(pack.files['prompts/review.md'].includes('{{mr.title}}'));
+  assert.ok(pack.files['prompts/assistant.md'].includes('{{chat.user_message}}'));
+});

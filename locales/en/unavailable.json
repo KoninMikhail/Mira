@@ -1,0 +1,31 @@
+{
+  "auth": [
+    "I wanted a proper review, but the keys refused. Ask someone to refresh them and I will come back with the magnifying glass.",
+    "The investigation died at the door: every key failed, so I never saw the diff. Refresh the keys and I will come back.",
+    "I already put on the reviewer coat, and the keys said no. This is not about your code.",
+    "The code was calling. The door is locked from every side. The keys did not work.",
+    "I was not let in today: the keys are silent. The diff is innocent. Ask for new keys.",
+    "I arrived with cookies and a nitpick list and was not even let in. The keys are on strike.",
+    "Plot: the heroine reaches the diff, pulls out the keys, and they are the wrong set.",
+    "My superpower is finding bugs. Today it hit a locked gate. Ping whoever issues the keys."
+  ],
+  "model": [
+    "I reached the model service, but the model slug in policy is no longer in the catalog. This is not about your diff.",
+    "The keys are fine. The model slug is dead. Update `model` in config.yml and I will come back."
+  ],
+  "network": [
+    "I could not reach the model service: the network would not let me through. The diff is not the problem.",
+    "The gate is on the far side of the network. Check the network and call me again."
+  ],
+  "output": [
+    "I reached the model service and the run happened, but findings never came back. Not the model key — the reply was empty.",
+    "I was inside and brought no JSON back out. Call `@mira review` and I will try again."
+  ],
+  "footer": {
+    "auth": "When the keys are refreshed, call me: `@mira review`.",
+    "model": "Update `model` in policy and call `@mira review`.",
+    "network": "Check the network and call `@mira review`.",
+    "output": "Call `@mira review` and I will try again."
+  },
+  "technical": "Technically: {{detail}}"
+}

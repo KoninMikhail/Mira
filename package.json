@@ -1,0 +1,51 @@
+{
+  "name": "mira-review-bot",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Mira — AI code review bot for GitLab",
+  "keywords": [
+    "ai",
+    "code-review",
+    "cursor",
+    "gitlab"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "test": "node --test \"src/**/*.test.ts\" \"scripts/**/*.test.mjs\"",
+    "lint": "node scripts/lint/run-lint.mjs",
+    "lint:fix": "node scripts/lint/run-lint.mjs --fix",
+    "format": "node scripts/format/format-repo.mjs",
+    "format:check": "node scripts/format/format-repo.mjs --check",
+    "start": "node dist/entrypoints/main.js",
+    "start:ts": "node src/entrypoints/main.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
+    "@cursor/sdk": "^1.6.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@opencode/sdk": "^2.5.1",
+    "ajv": "^8.20.0",
+    "amqplib": "^2.4.4",
+    "es-toolkit": "^1.54.0",
+    "i18next": "^27.2.13",
+    "openai": "^7.74.1",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "oxfmt": "^0.83.0",
+    "oxlint": "^1.98.0",
+    "oxlint-plugin-legibility": "0.0.5",
+    "type-fest": "^6.0.3",
+    "typescript": "^6.0.3"
+  },
+  "optionalDependencies": {
+    "pg": "^8.23.1"
+  },
+  "engines": {
+    "node": ">=26"
+  }
+}

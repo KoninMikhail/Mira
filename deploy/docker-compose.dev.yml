@@ -1,0 +1,151 @@
+# Local full pipeline for development.
+#
+#   postgres + rabbitmq + api/orchestrator (core image) + worker
+#
+# Core services build deploy/Dockerfile target core (no checkout). The worker
+# keeps Dockerfile.dev and `node --watch` so git and source reload stay available.
+# Pass `--env-file .env` so Compose can interpolate LLM_* and GITLAB_TOKEN into
+# the worker's WORKER_* names. The worker has no env_file.
+#
+# From the repo root:
+#   cp .env.example .env
+#   docker compose -f deploy/docker-compose.dev.yml up --build
+#
+# Policy defaults to deploy/config.example.yml (placeholder projects).
+#
+# Values under x-dev-env override the same keys in .env, so the stack stays
+# on Rabbit and Postgres even when .env still says sqlite.
+# Postgres and RabbitMQ use the local password "mira". Do not reuse it elsewhere.
+#
+# After package-lock.json changes: docker compose -f deploy/docker-compose.dev.yml build
+name: mira-dev
+
+x-dev-build: &dev-build
+  image: mira-review-bot:core
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+    target: core
+  env_file:
+    - ../.env
+  init: true
+  volumes:
+    - ../src:/app/src
+    - ../locales:/app/locales
+    - ../schema:/app/schema
+    - ${MIRA_POLICY_FILE:-./config.example.yml}:/etc/mira/config.yml:ro
+  depends_on:
+    postgres:
+      condition: service_healthy
+    rabbitmq:
+      condition: service_healthy
+  restart: unless-stopped
+
+x-dev-env: &dev-env
+  MIRA_QUEUE: rabbit
+  MIRA_STORE: postgres
+  DATABASE_URL: postgres://mira:mira@postgres:5432/mira
+  RABBIT_URL: amqp://mira:mira@rabbitmq:5672
+  MIRA_POLICY_CONFIG: /etc/mira/config.yml
+  HEALTH_PORT: '8080'
+  MAX_CONCURRENCY: '1'
+  # Keys are injected by env_file. Empty disables reading and rewriting a .env
+  # inside the container (that file is not the one on the host).
+  MIRA_ENV_FILE: ''
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: mira
+      POSTGRES_PASSWORD: mira
+      POSTGRES_DB: mira
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - mira-dev-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U mira -d mira']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: mira
+      RABBITMQ_DEFAULT_PASS: mira
+    ports:
+      - '${RABBIT_PORT:-5672}:5672'
+      - '${RABBIT_UI_PORT:-15672}:15672'
+    volumes:
+      - mira-dev-rabbit:/var/lib/rabbitmq
+    healthcheck:
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    <<: *dev-build
+    environment:
+      <<: *dev-env
+      ROLE: api
+    ports:
+      - '${HEALTH_PORT:-8080}:8080'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  orchestrator:
+    <<: *dev-build
+    environment:
+      <<: *dev-env
+      ROLE: orchestrator
+
+  # Stateless worker. No env_file on this service. Pass `--env-file .env` so Compose
+  # can interpolate LLM_BASE_URL, LLM_API_KEY, and GITLAB_TOKEN into WORKER_* names.
+  # The process does not receive DATABASE_URL, GITLAB_TOKEN, or LLM_API_KEY.
+  worker:
+    image: mira-review-bot:dev
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.dev
+    init: true
+    command: ['node', '--watch', 'src/entrypoints/worker/main.ts']
+    environment:
+      RABBIT_URL: amqp://mira:mira@rabbitmq:5672
+      WORKER_ROUTE: ${WORKER_ROUTE:-default}
+      WORKER_ENGINE: ${WORKER_ENGINE:-openai}
+      WORKER_LLM_BASE_URL: ${LLM_BASE_URL:?set LLM_BASE_URL in .env}
+      WORKER_LLM_API_KEY: ${LLM_API_KEY:?set LLM_API_KEY in .env}
+      WORKER_MODELS: ${WORKER_MODELS:-}
+      # Dev only: the worker reuses the bot token for reads. Production uses a read_repository token (OD-4).
+      WORKER_GIT_TOKEN: ${GITLAB_TOKEN:?set GITLAB_TOKEN in .env}
+      WORKSPACE_ROOT: /work
+      MIRA_CHECKOUT: fresh
+    volumes:
+      - ../src:/app/src
+      - ../harness:/app/harness
+      - ../schema:/app/schema
+      - mira-dev-work:/work
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  mira-dev-pg:
+  mira-dev-rabbit:
+  mira-dev-work:

@@ -1,0 +1,8 @@
+# DeepSeek official API through WORKER_ENGINE=openai: thinking mode with a large output budget.
+extends: default
+engines: [openai]
+params:
+  thinking:
+    type: enabled
+  reasoning_effort: high
+  max_tokens: 65536

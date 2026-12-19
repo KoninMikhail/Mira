@@ -1,0 +1,1 @@
+export const ANTHROPIC_MAX_TOKENS = 32_000;

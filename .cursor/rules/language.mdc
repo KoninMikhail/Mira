@@ -1,0 +1,22 @@
+---
+description: Repository text in English; chat with the user in Russian
+alwaysApply: true
+---
+
+# Language
+
+- **Chat with the user:** Russian. Short, plain language. Switch only if the user writes in another language.
+- **Repository:** English. New and edited text that lands in git is English.
+
+## English
+
+- Commit subjects and bodies (Conventional Commits). Do not follow older Russian subjects in `git log`.
+- Code comments, docs, ADRs, planning, rules, README, `AGENTS.md`, and MR/PR text we write.
+
+## Product copy
+
+Review comments and the assistant voice posted to GitLab follow `prompts/` and the ADRs. Do not translate that copy as part of this rule.
+
+## History
+
+Do not rewrite published commits to translate them.

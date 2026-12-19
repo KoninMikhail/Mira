@@ -1,0 +1,114 @@
+---
+description: Root README.md — repository landing page, quick start, navigation; does not duplicate docs/
+globs: README.md,AGENTS.md,CONTRIBUTING.md
+alwaysApply: false
+---
+
+# Root `README.md`
+
+The **README** is the repository landing page: in 30 seconds, understand **what this is**, **who it is for**, **how to start**, **where to go next**.
+
+Long-lived documentation lives in **`docs/`** (rule **`docs-structure.mdc`**). The README does **not** replace guides, reference, and architecture.
+
+## Roles of root files
+
+| File | Purpose | Audience |
+| --- | --- | --- |
+| **`README.md`** | Landing page: what/why, quick start, navigation | Everyone |
+| **`AGENTS.md`** | Entry point for AI agents: rules, sources of truth, commands | Cursor, Codex, Aider, and others |
+| **`CONTRIBUTING.md`** | How to make changes: branches, MR, review, checklist | Contributors |
+| **`SECURITY.md`** | How to report a vulnerability, security contact | Security / everyone |
+| **`CHANGELOG.md`** | Release history (if you version) | PM, dev, ops |
+
+**Do not mix:** architecture rules and long how-tos belong in `docs/` or `AGENTS.md`, not in the README.
+
+## The "30-second test"
+
+Without scrolling, the reader should get answers to:
+
+1. **What** this repository is (1–2 sentences)
+2. **Who** needs it (role, team, product)
+3. **How** to get a first result (≤5 steps)
+4. **Where** to go next (a table of links)
+
+## Required sections (order)
+
+| # | Section | Contents |
+| --- | --- | --- |
+| 1 | **H1 + description** | Name + 1–2 sentences: what the repo does and why it exists |
+| 2 | **Quick start** | The minimum to a first useful result (clone → install → run / copy → use) |
+| 3 | **Where next** | Table: topic → file/folder (`docs/`, `AGENTS.md`, `CONTRIBUTING.md`) |
+| 4 | **Repository structure** | Directory tree, ≤15 lines; top level only |
+| 5 | **Contributing / ownership** | Brief, or a link to `CONTRIBUTING.md`; where to write (issue or channel) |
+
+Optional by profile: prerequisites, badges, a "by role" matrix, an artifact catalog.
+
+## Repository profiles
+
+Pick **one** profile at bootstrap. Templates — **`templates/readme/`**.
+
+| Profile | When | Emphasis in the README |
+| --- | --- | --- |
+| **application** | A service, SPA, backend with `src/` | stack, env, run commands, link to `AGENTS.md` + `docs/00-onboarding/` |
+| **library** | Templates, SDK, shared packages | artifact catalog, install/copy, matrix by role or type |
+| **infra** | Helm, Terraform, CI configs | prerequisites, deploy/apply, env matrix, link to `docs/05-operations/` |
+| **monorepo** | Several packages/applications | package map + "where to start" for each |
+
+A mixed repo — pick the **dominant** profile; secondary material goes in its own section or a link.
+
+## Link to `docs/`
+
+| Question | Where |
+| --- | --- |
+| First run, env, first MR | `docs/00-onboarding/` |
+| Terms, domain, glossary | `docs/01-concepts/` |
+| Step-by-step how-tos | `docs/02-guides/` |
+| Env, API, CLI, configs | `docs/03-reference/` |
+| Architecture, ADRs | `docs/04-architecture/` |
+| Deploy, on-call, prod | `docs/05-operations/` |
+| Compressed snapshot for agents | `.agents/` (rule **`memory-bank.mdc`**) |
+
+The README **links** to `docs/` sections; it does not copy their contents.
+
+## Application + AI agents
+
+Product repositories typically split it like this:
+
+```
+README.md     → person: clone, run, links
+AGENTS.md     → agent: rules, architecture, commands, sources of truth
+docs/         → depth for people and agents
+.agents/       → memory bank (`instructions/`) and agent assets
+```
+
+The README can be shorter than `AGENTS.md`. Duplicating rule lists in both files is **not needed**: one line in the README, "rules for AI → [AGENTS.md](AGENTS.md)".
+
+## Maintainability
+
+Update the README **in the same MR** that changes what it describes:
+
+| Change in the repo | Action in the README |
+| --- | --- |
+| A new public artifact (skill, package, service) | A line in the catalog / tree |
+| Quick start changed (commands, env, install path) | Quick start section |
+| A new significant `docs/` section | A line in "Where next" |
+| Owner or MR process changed | Ownership / CONTRIBUTING |
+
+## Anti-patterns
+
+- Long guides, API reference, runbooks — only in `docs/`
+- Ephemeral status ("we are doing X now", a sprint) — the MR or chat
+- Duplicating `.agents/instructions/` or whole sections from `docs/04-architecture/`
+- Secrets, tokens, passwords, internal credentials
+- README as the only documentation file (no `docs/` in a growing application repo)
+- An artifact catalog with no links, or with broken paths
+- `wiki/` or `documentation/` at the root in parallel with `docs/`
+
+## Related artifacts
+
+| Artifact | Role |
+| --- | --- |
+| `templates/readme/*.md` | starter templates by profile |
+| rule `docs-structure.mdc` | the `docs/` tree |
+| rule `memory-bank.mdc` | `.agents/` for agents |
+| rule `adr.mdc` | repo-level ADRs |

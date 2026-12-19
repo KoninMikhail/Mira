@@ -1,0 +1,1 @@
+export const CHECKOUT_FS_MAX_FILE_BYTES = 1_048_576;

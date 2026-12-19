@@ -1,0 +1,209 @@
+/** Note handler: commands stay local; chat and description rewrites dispatch. */
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import { findingMarker } from '../chatops/index.ts';
+import type { AssistantDispatch } from '../dispatch/index.ts';
+import type { ReviewJob } from '../domain/index.ts';
+import { defaultProjectPolicy } from '../policy/index.ts';
+import { FakeIgnoreStore, FakeVcsWriter } from '../ports/fakes/index.ts';
+import type { MrDiscussion } from '../ports/index.ts';
+import type { HandleMrNoteDeps, IncomingMrNote } from './handle-note.ts';
+import { DESCRIPTION_UPDATED_REPLY, handleMrNote } from './handle-note.ts';
+import { DESCRIPTION_UPDATED_REPLY as exportedReply } from './index.ts';
+import { threadMessages } from './thread-messages.ts';
+
+const NOW = new Date('2026-06-21T12:00:00.000Z');
+
+function baseNote(overrides: Partial<IncomingMrNote> = {}): IncomingMrNote {
+  const note: IncomingMrNote = {
+    projectId: 'group/app',
+    mrIid: 7,
+    headSha: 'abc1234',
+    body: 'это точно баг?',
+    action: 'create',
+    system: false,
+    author: 'dev',
+  };
+  return { ...note, ...overrides };
+}
+
+function makeDeps(
+  overrides: { writer?: FakeVcsWriter; dispatch?: AssistantDispatch } = {},
+): HandleMrNoteDeps & {
+  writer: FakeVcsWriter;
+  jobs: ReviewJob[];
+  calls: Array<Parameters<AssistantDispatch>[0]>;
+  logs: Array<{ level: string; message: string; fields: Record<string, unknown> }>;
+} {
+  const writer = overrides.writer ?? new FakeVcsWriter();
+  const jobs: ReviewJob[] = [];
+  const calls: Array<Parameters<AssistantDispatch>[0]> = [];
+  const logs: Array<{ level: string; message: string; fields: Record<string, unknown> }> = [];
+  const record =
+    (level: string) =>
+    (message: string, fields?: Record<string, unknown>): void => {
+      logs.push({ level, message, fields: fields ?? {} });
+    };
+  const deps: HandleMrNoteDeps = {
+    enqueueReview: async (job: ReviewJob) => {
+      jobs.push(job);
+      return true;
+    },
+    ignoreStore: new FakeIgnoreStore(),
+    writer,
+    resolvePolicy: () => defaultProjectPolicy,
+    logger: { info: record('info'), warn: record('warn'), error: record('error') },
+    now: () => NOW,
+    botUsername: 'mira',
+    assistantDispatch:
+      overrides.dispatch
+      ?? ((input) => {
+        calls.push(input);
+        return Promise.resolve('dispatched');
+      }),
+  };
+  return Object.assign(deps, { writer, jobs, calls, logs });
+}
+
+describe('handleMrNote', () => {
+  it('enqueues @mira review and ignores fingerprints without chatting', async () => {
+    const deps = makeDeps();
+    await handleMrNote(baseNote({ body: '@mira review' }), deps);
+    assert.equal(deps.jobs.length, 1);
+    assert.equal(deps.jobs[0]?.trigger, 'chatops');
+    assert.equal(deps.calls.length, 0);
+
+    const ignoreDeps = makeDeps();
+    await handleMrNote(baseNote({ body: '@mira ignore deadbeef' }), ignoreDeps);
+    const muted = await ignoreDeps.ignoreStore.ignored('group/app', 7);
+    assert.equal(muted.has('deadbeef'), true);
+    assert.equal(ignoreDeps.calls.length, 0);
+  });
+
+  it('enqueues a Russian review alias without chatting', async () => {
+    const deps = makeDeps();
+    await handleMrNote(baseNote({ body: '@mira давай новое ревью' }), deps);
+    assert.equal(deps.jobs.length, 1);
+    assert.equal(deps.jobs[0]?.trigger, 'chatops');
+    assert.equal(deps.calls.length, 0);
+  });
+
+  it('dispatches a reply in a Mira finding thread without posting', async () => {
+    const writer = new FakeVcsWriter();
+    const fp = 'ab'.repeat(32);
+    const discussion: MrDiscussion = {
+      id: 'd1',
+      resolved: false,
+      individualNote: false,
+      notes: [
+        {
+          id: 1,
+          body: `${findingMarker(fp)}\nNull deref`,
+          author: 'mira',
+          system: false,
+        },
+      ],
+    };
+    writer.seedDiscussion('group/app', 7, discussion);
+    const deps = makeDeps({ writer });
+    await handleMrNote(baseNote({ body: 'это точно баг?', discussionId: 'd1' }), deps);
+
+    assert.equal(deps.calls.length, 1);
+    assert.equal(deps.calls[0]?.channel, 'thread');
+    assert.deepEqual(deps.calls[0]?.thread, threadMessages(discussion, 'mira'));
+    assert.equal(deps.calls[0]?.discussionId, 'd1');
+    assert.equal(deps.calls[0]?.policy, defaultProjectPolicy);
+    const stored = await writer.getDiscussion('group/app', 7, 'd1');
+    assert.equal(stored.notes.length, 1);
+  });
+
+  it('dispatches a root @mira mention without posting', async () => {
+    const deps = makeDeps();
+    await handleMrNote(
+      baseNote({ body: '@mira зачем этот helper?', discussionId: 'root-1' }),
+      deps,
+    );
+
+    assert.equal(deps.calls.length, 1);
+    assert.equal(deps.calls[0]?.channel, 'root');
+    assert.deepEqual(deps.calls[0]?.thread, []);
+    assert.equal(deps.calls[0]?.discussionId, 'root-1');
+    assert.equal((await deps.writer.listNotes('group/app', 7)).length, 0);
+  });
+
+  it('dispatches a rewrite without patching the description', async () => {
+    const writer = new FakeVcsWriter();
+    writer.seedDiscussion('group/app', 7, {
+      id: 'root-1',
+      resolved: false,
+      individualNote: true,
+      notes: [
+        {
+          id: 50,
+          body: '@mira улучши мой mr сообщение',
+          author: 'dev',
+          system: false,
+        },
+      ],
+    });
+    const deps = makeDeps({ writer });
+    await handleMrNote(
+      baseNote({ body: '@mira улучши мой mr сообщение', discussionId: 'root-1' }),
+      deps,
+    );
+
+    assert.equal(deps.calls.length, 1);
+    assert.equal(deps.calls[0]?.channel, 'rewrite-description');
+    assert.deepEqual(writer.mrDescriptions, []);
+    const discussion = await writer.getDiscussion('group/app', 7, 'root-1');
+    assert.equal(discussion.notes.length, 1);
+  });
+
+  it('skips the bot note', async () => {
+    const writer = new FakeVcsWriter();
+    writer.seedDiscussion('group/app', 7, {
+      id: 'd1',
+      resolved: false,
+      individualNote: false,
+      notes: [
+        {
+          id: 1,
+          body: `${findingMarker('aa'.repeat(32))}\nfinding`,
+          author: 'mira',
+          system: false,
+        },
+      ],
+    });
+    const deps = makeDeps({ writer });
+    await handleMrNote(baseNote({ author: 'mira', discussionId: 'd1' }), deps);
+    assert.equal(deps.calls.length, 0);
+  });
+
+  it('does not dispatch a chat note with an empty head', async () => {
+    const deps = makeDeps();
+    await handleMrNote(baseNote({ body: '@mira Why?', headSha: '' }), deps);
+    assert.equal(deps.calls.length, 0);
+  });
+
+  it('logs a dispatcher failure and still resolves', async () => {
+    const deps = makeDeps({
+      dispatch: () => Promise.reject(new Error('boom')),
+    });
+    await handleMrNote(baseNote({ body: '@mira Why?' }), deps);
+    const failed = deps.logs.filter(
+      (entry) => entry.level === 'error' && entry.message === 'assistant.failed',
+    );
+    assert.equal(failed.length, 1);
+    assert.equal(failed[0]?.fields['error'], 'boom');
+    assert.equal(failed[0]?.fields['channel'], 'root');
+  });
+
+  it('exports the description-updated reply', () => {
+    assert.equal(exportedReply, DESCRIPTION_UPDATED_REPLY);
+    assert.equal(
+      exportedReply,
+      'Переписала описание MR. Открой шапку запроса — если надо иначе, скажи.',
+    );
+  });
+});

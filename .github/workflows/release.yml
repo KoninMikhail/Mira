@@ -1,0 +1,143 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish_existing:
+        description: Republish the current checkout when its release tag already exists
+        type: choice
+        options:
+          - none
+          - core
+          - worker
+          - all
+        default: none
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: Release Please
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      publish_core: ${{ steps.targets.outputs.core }}
+      publish_worker: ${{ steps.targets.outputs.worker }}
+    steps:
+      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        id: release
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+      - name: Select publish targets
+        id: targets
+        env:
+          RELEASED: ${{ steps.release.outputs.release_created }}
+          PUBLISH_EXISTING: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.publish_existing || 'none' }}
+        run: |
+          set -euo pipefail
+          core=false
+          worker=false
+          if [ "${RELEASED}" = "true" ] || [ "${PUBLISH_EXISTING}" = "core" ] || [ "${PUBLISH_EXISTING}" = "all" ]; then
+            core=true
+          fi
+          if [ "${RELEASED}" = "true" ] || [ "${PUBLISH_EXISTING}" = "worker" ] || [ "${PUBLISH_EXISTING}" = "all" ]; then
+            worker=true
+          fi
+          echo "core=${core}" >> "$GITHUB_OUTPUT"
+          echo "worker=${worker}" >> "$GITHUB_OUTPUT"
+          echo "Publish core image: ${core}; publish worker image: ${worker}"
+
+  publish-images:
+    name: Publish runtime images
+    needs: release-please
+    if: needs.release-please.outputs.publish_core == 'true' || needs.release-please.outputs.publish_worker == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Image names
+        id: image
+        env:
+          RELEASE_VERSION: ${{ needs.release-please.outputs.version }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="${RELEASE_VERSION#v}"
+          if [ -z "${version}" ]; then
+            version="$(python -c "import json; print(json.load(open('package.json', encoding='utf-8'))['version'])")"
+          fi
+          if [ -z "${version}" ] || [ "${version}" = "undefined" ]; then
+            echo "release version is empty"
+            exit 1
+          fi
+          ghcr="ghcr.io/${GITHUB_REPOSITORY,,}"
+          core="${ghcr}/core:${version}"$'\n'"${ghcr}/core:${GITHUB_SHA}"
+          worker="${ghcr}/worker:${version}"$'\n'"${ghcr}/worker:${GITHUB_SHA}"
+          if [ -n "${DOCKERHUB_USERNAME}" ] && [ -n "${DOCKERHUB_TOKEN}" ]; then
+            user="${DOCKERHUB_USERNAME,,}"
+            core="${core}"$'\n'"docker.io/${user}/mira-review-core:${version}"$'\n'"docker.io/${user}/mira-review-core:${GITHUB_SHA}"
+            worker="${worker}"$'\n'"docker.io/${user}/mira-review-worker:${version}"$'\n'"docker.io/${user}/mira-review-worker:${GITHUB_SHA}"
+            echo "dockerhub=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Docker Hub credentials are unset; pushing GHCR only."
+            echo "dockerhub=false" >> "$GITHUB_OUTPUT"
+          fi
+          {
+            echo "core_tags<<EOF"
+            printf '%s\n' "${core}"
+            echo "EOF"
+            echo "worker_tags<<EOF"
+            printf '%s\n' "${worker}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: docker
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: steps.image.outputs.dockerhub == 'true'
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Push core image
+        if: needs.release-please.outputs.publish_core == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/Dockerfile
+          target: core
+          push: true
+          tags: ${{ steps.image.outputs.core_tags }}
+
+      - name: Push worker image
+        if: needs.release-please.outputs.publish_worker == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/Dockerfile
+          target: worker
+          push: true
+          tags: ${{ steps.image.outputs.worker_tags }}

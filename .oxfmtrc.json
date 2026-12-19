@@ -1,0 +1,47 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "semi": true,
+  "singleQuote": true,
+  "jsxSingleQuote": true,
+  "trailingComma": "all",
+  "printWidth": 100,
+  "tabWidth": 2,
+  "useTabs": false,
+  "endOfLine": "lf",
+  "arrowParens": "always",
+  "bracketSpacing": true,
+  "bracketSameLine": false,
+  "quoteProps": "as-needed",
+  "objectWrap": "preserve",
+  "experimentalOperatorPosition": "start",
+  "singleAttributePerLine": true,
+  "insertFinalNewline": true,
+  "jsdoc": {
+    "commentLineStrategy": "singleLine",
+    "capitalizeDescriptions": true,
+    "descriptionWithDot": true,
+    "lineWrappingStyle": "balance",
+    "separateReturnsFromParam": true,
+    "separateTagGroups": true,
+    "addDefaultToDescription": true
+  },
+  "ignorePatterns": ["dist/**", "node_modules/**", "graphify-out/**", "coverage/**"],
+  "sortPackageJson": {
+    "sortScripts": false
+  },
+  "sortImports": {
+    "newlinesBetween": true,
+    "partitionByComment": true,
+    "order": "asc",
+    "ignoreCase": true,
+    "sortSideEffects": false,
+    "groups": [
+      "side_effect",
+      ["type-builtin", "value-builtin"],
+      ["type-external", "value-external"],
+      ["type-internal", "value-internal", "type-subpath", "value-subpath"],
+      ["type-parent", "value-parent", "type-sibling", "value-sibling", "type-index", "value-index"],
+      "unknown"
+    ]
+  }
+}

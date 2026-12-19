@@ -1,0 +1,10 @@
+# Default pack. Other packs can `extends: default` and override only what differs.
+review:
+  # Diff size per model call. With `bytes`, one token is counted as one byte.
+  maxChunkTokens: 60000
+  estimate: bytes
+  # Model calls per diff unit when the reply is not valid review JSON.
+  attempts: 2
+repoRules:
+  # Bytes of AGENTS.md and .cursor/rules appended to the prompt. 0 turns it off.
+  maxBytes: 49152

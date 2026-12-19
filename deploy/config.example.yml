@@ -1,0 +1,20 @@
+# Mira policy config (docs/03-reference/policy-config.md §4). Mount this at /etc/mira/config.yml
+# and point MIRA_POLICY_CONFIG at it. Secrets (tokens) come from ENV, NOT here.
+defaults:
+  review_on: [open, ready, manual] # push/reopen are webhook-only (phase 2)
+  strictness: balanced # strict | balanced | lenient
+  ignored_globs:
+    - '**/*.lock'
+    - '**/package-lock.json'
+    - '**/dist/**'
+    - '**/*.min.js'
+  decomposition:
+    mode: single
+  # model is omitted: an empty policy model uses LLM_MODEL
+  # locale: ru             # fixed bot comments: ru | en (default ru). Model text stays with the prompt.
+
+# Projects connect through webhooks (hand-made or MIRA_AUTO_WEBHOOK, ADR 030).
+# Optional per-project overrides (deep-merged over defaults).
+projects:
+  group/sub/project-a:
+    strictness: strict

@@ -1,0 +1,187 @@
+# Triggers: how Mira learns there is work
+
+Every way to start a review reduces to one type — a **`ReviewJob`** on the
+queue. The core and the pipeline **do not depend** on the event source:
+a webhook or ChatOps both use the shared `Queue.enqueue` contract.
+
+> Product constraint: **no GitLab CI/CD pipelines** (C-1).
+> A GitLab webhook **is not** a pipeline; it is a project- or group-level
+> integration.
+
+## Options at a glance
+
+| Option | Latency | GitLab permissions | Status | Role |
+| --- | --- | --- | --- | --- |
+| **B. Webhook** | Seconds | Hook setup (hand-made or `MIRA_AUTO_WEBHOOK`) + write | ✅ implemented, `ROLE=api` | Primary; auto-webhook optional |
+| **C. ChatOps** | On command | Read comments + write the reply | 🔜 parser in `core/chatops/` | Re-review, ignore |
+
+Polling was removed in v1.1.
+
+## Normalization: everything → ReviewJob
+
+```mermaid
+flowchart LR
+    WH[Webhook mrEventToJob] --> N[ReviewJob]
+    CHAT[ChatOps + Note hook] -.-> N
+    N --> Q[(Queue.enqueue)]
+    Q --> W[Worker / Pipeline]
+```
+
+`ReviewJob` fields (`src/core/domain/index.ts`):
+
+- `projectId` — the GitLab project path (`path_with_namespace`);
+- `mrIid`, `headSha`;
+- `trigger` — `open` | `ready` | `push` | `reopen` | `poll` | `manual` | …;
+- `enqueuedAt` — ISO timestamp.
+
+`RabbitQueue` dedups on `(projectId, mrIid, headSha)` for **pending** jobs.
+
+---
+
+## `review_on` policy (defaults)
+
+From `src/core/policy/defaults.ts` (matches [../03-reference/policy-config.md](../03-reference/policy-config.md)):
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `open` | `true` | Initial MR state (non-draft) |
+| `ready` | `true` | Draft → ready |
+| `push` | `false` | New commits after a review — **ignored** |
+| `reopen` | `false` | Reopen an MR |
+| `manual` | `true` | `@mira review` / CLI |
+
+Default philosophy: **review the MR's initial state**, not every fixup push;
+a re-review is deliberate (`manual`) or via `push: true` in the project policy.
+
+---
+
+## Option B — Webhook
+
+`ROLE=api` serves the webhook. A hook is created by hand, or by Mira itself with
+`MIRA_AUTO_WEBHOOK`:
+
+- `src/entrypoints/api/webhook.ts` — pure parse/normalize;
+- `src/entrypoints/api/server.ts`, `debounce.ts` — the HTTP layer (phase 2).
+
+### GitLab subscription
+
+- **Merge Request Hook** — open/update/reopen/merge/close;
+- **Note Hook** — MR comments for ChatOps.
+
+Security: `X-Gitlab-Token`, a fast `200` after enqueue (do not hold the
+connection for the duration of the review).
+
+### Which MR events become a job (`mrEventToJob`)
+
+```mermaid
+flowchart TD
+    E[Merge Request Hook] --> A{action?}
+    A -->|open| D1{draft?}
+    D1 -->|no + reviewOn.open| GO[ReviewJob trigger=open]
+    D1 -->|yes| SKIP[Wait for ready]
+    A -->|reopen + reviewOn.reopen| GO2[trigger=reopen]
+    A -->|update| U{draftTransition?}
+    U -->|yes + reviewOn.ready| GO3[trigger=ready]
+    U -->|hasNewCommits + reviewOn.push| GO4[trigger=push]
+    U -->|otherwise| SKIP2[Ignore: labels, title, fixup push]
+    A -->|merge / close| FIN[Do not review]
+```
+
+Trigger rules are implemented by `pickMrTrigger` in `webhook.ts` (phase 2).
+
+### Debounce (phase 2)
+
+A burst of pushes inside the window becomes one job for the latest SHA;
+intermediate ones are cancelled.
+Module: `src/entrypoints/api/debounce.ts`.
+
+---
+
+## Auto-webhook (optional)
+
+Giving the bot the Maintainer role is the onboarding signal. When
+`MIRA_AUTO_WEBHOOK=true`, the `api` role reconciles every
+`MIRA_HOOK_RECONCILE_MS` and keeps exactly one Mira hook per project. The hook
+URL is `MIRA_PUBLIC_URL/webhook`, with merge request and note events. Events
+that arrive after the bot is removed are dropped. The feature is off by
+default.
+
+---
+
+## Option C — ChatOps and the assistant (phase 2+)
+
+Command parser: `src/core/chatops/parse.ts`. Note router: `classifyNote` in
+`src/core/chatops/classify.ts` (deterministic, no LLM).
+
+### Commands
+
+| Command | Action |
+| --- | --- |
+| `@mira review` | Enqueue a job with `trigger=chatops` and the current `headSha`. Bypasses `seen` — a re-review of the same SHA |
+| `@mira review --full` | `{ kind: 'review', full: true }` — the scope is the full MR |
+| `@mira ревью` / «давай новое ревью» and other imperatives around `ревью`/`review` | The same `{ kind: 'review' }` |
+| `@mira ignore <fingerprint>` | `IgnoreStore.ignore` — do not publish the finding again |
+| `@mira` + «улучши/перепиши … описание / mr сообщение» | `{ kind: 'rewrite-description' }` — the assistant writes the description, `VcsWriter.updateMrDescription`, a short reply in the thread |
+
+Commands **always** win (including inside a Mira thread). The router does not
+use an LLM.
+
+### Dialogue (→ assistant, not a `ReviewJob`)
+
+| Signal | Channel | Action |
+| --- | --- | --- |
+| A reply in a thread whose first note has `<!-- mira:finding:… -->` or `<!-- mira:summary -->` | `thread` | `AssistantEngine.reply` → a note in the **same** discussion |
+| A new root comment with `@mira` (not a command) | `root` | Q&A about the MR/task → a reply in the **same** discussion |
+| Other comments | — | skip (`unrelated`) |
+
+Assistant: checkout → the pack's assistant prompt ([harness.md](../03-reference/harness.md)) →
+`VcsWriter.addDiscussionNote` (marker `<!-- mira:reply -->`). Dry-run
+(`MIRA_PUBLISHER=log`): engine + log, no POST. Out of scope: `@mira kill`.
+Editing the description is the rewrite-description command.
+
+**Skip:** system notes, edits (`action` ≠ `create`), the bot's notes (username),
+its own replies with `<!-- mira:reply -->`.
+
+Source: **Note Hook** (webhook). The `object_attributes.discussion_id` field is
+for `getDiscussion` and for replying in the thread; comment polling is not
+implemented.
+
+> Even with `push: false`, a **manual review always** takes the current commit SHA.
+
+---
+
+## Why NOT GitLab CI/CD
+
+| CI/CD pipeline | Mira triggers |
+| --- | --- |
+| Started from `.gitlab-ci.yml` in the repository | An independent Mira service |
+| Requires a runner and job artifacts | Read GitLab API / webhook |
+| Mixes review with build/test | Advisory comments on the MR |
+| **Forbidden by constraint C-1** | Webhook / ChatOps |
+
+Webhooks **do not violate** C-1: they are not pipeline jobs.
+
+## MVP process diagram
+
+```mermaid
+flowchart TB
+    subgraph Process["one role per process"]
+        HEALTH[/healthz]
+        WORKER[runWorker]
+        Q[(RabbitQueue)]
+    end
+
+    GL[(GitLab API)]
+    Q --> WORKER
+    WORKER --> PIPE[createReviewPipeline]
+    PIPE --> GL
+    PIPE --> CUR[Cursor CLI]
+```
+
+Scaling: run more `orchestrator` and worker containers; `api` stays a single replica (it runs the hook reconcile).
+
+## Related material
+
+- Trigger policy in YAML — [../03-reference/policy-config.md](../03-reference/policy-config.md)
+- Pipeline after dequeue — [review-pipeline.md](./review-pipeline.md)
+- Role deployment — [../05-operations/deployment.md](../05-operations/deployment.md)

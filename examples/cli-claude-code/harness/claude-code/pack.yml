@@ -1,0 +1,14 @@
+# Claude Code in print mode. Prompts come from the default pack.
+# The flags below are an example: check `claude --help` for your CLI version.
+extends: default
+engines: [cli]
+review:
+  mode: agent
+params:
+  command: [claude, -p, --model, '{{model}}', --output-format, text]
+  # WORKER_LLM_API_KEY is passed to the CLI under this name.
+  keyEnv: ANTHROPIC_API_KEY
+  env:
+    DISABLE_AUTOUPDATER: '1'
+  # Run inside the checked-out repository so the agent can read code.
+  cwd: workspace

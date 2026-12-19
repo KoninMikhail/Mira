@@ -1,0 +1,25 @@
+# Dev image for deploy/docker-compose.dev.yml.
+# Node 26 runs TypeScript directly. Git is for MR checkouts.
+# No Cursor CLI. The model is the HTTPS API at LLM_BASE_URL.
+FROM node:26-bookworm-slim
+
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends git ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+RUN npm ci
+
+COPY src ./src
+COPY harness ./harness
+COPY locales ./locales
+COPY schema ./schema
+
+ENV WORKSPACE_ROOT=/work \
+    HEALTH_PORT=8080
+RUN mkdir -p /work
+
+EXPOSE 8080
+CMD ["node", "--watch", "src/entrypoints/main.ts"]

@@ -1,0 +1,17 @@
+node_modules
+dist
+.git
+*.log
+mira.db
+.env
+.env.*
+test/*
+!test/integration
+!test/integration/**
+docs
+tasks
+agent-transcripts
+.planning
+.github
+.cursor
+graphify-out

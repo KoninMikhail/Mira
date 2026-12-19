@@ -1,0 +1,11 @@
+# Mira harness: which pack serves which model.
+# Rules are tried in order; the first `match` wins; `*` matches any characters.
+# A model with no matching rule uses `default`.
+# Format: docs/03-reference/harness.md
+version: 1
+default: default
+models:
+  - match: deepseek-flash
+    pack: deepseek
+  - match: deepseek-v4-pro
+    pack: deepseek

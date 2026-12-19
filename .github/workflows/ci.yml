@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sync-release-versions:
+    name: Sync release versions
+    if: >-
+      github.event_name == 'pull_request' &&
+      startsWith(github.head_ref, 'release-please--') &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Require package version to match the lockfile
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          pkg = json.loads(Path("package.json").read_text(encoding="utf-8"))
+          lock = json.loads(Path("package-lock.json").read_text(encoding="utf-8"))
+          root = lock.get("packages", {}).get("", {})
+          mismatches = []
+          if pkg["version"] != lock.get("version"):
+              mismatches.append(f"package-lock.json version is {lock.get('version')}")
+          if root.get("version") != pkg["version"]:
+              mismatches.append(f"lockfile root package version is {root.get('version')}")
+          if mismatches:
+              print(f"package.json version is {pkg['version']}.")
+              print("\n".join(mismatches))
+              print("Release Please should have updated package.json and package-lock.json together.")
+              raise SystemExit(1)
+          PY
+
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    needs: sync-release-versions
+    if: always() && (needs.sync-release-versions.result == 'success' || needs.sync-release-versions.result == 'skipped')
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck, format check, lint, and test
+        run: |
+          npm run typecheck
+          npm run format:check
+          npm run lint
+          npm test
+
+  image:
+    name: Image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: docker
+
+      - name: Build core image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/Dockerfile
+          target: core
+          push: false
+          tags: mira-review-bot:core
+
+      - name: Build worker image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/Dockerfile
+          target: worker
+          push: false
+          tags: mira-review-bot:worker

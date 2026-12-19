@@ -1,0 +1,41 @@
+{
+  "verdict": {
+    "ok": "ok to merge",
+    "risks": "there are risks",
+    "blockers": "do not merge this"
+  },
+  "severity": {
+    "critical": "Critical",
+    "major": "Important",
+    "minor": "Note"
+  },
+  "category": {
+    "bug": "bug",
+    "security": "security",
+    "perf": "performance",
+    "requirements": "task",
+    "maintainability": "maintainability",
+    "style": "style"
+  },
+  "tally": {
+    "critical_one": "{{count}} critical",
+    "critical_few": "{{count}} critical",
+    "critical_many": "{{count}} critical",
+    "critical_other": "{{count}} critical",
+    "major_one": "{{count}} important",
+    "major_few": "{{count}} important",
+    "major_many": "{{count}} important",
+    "major_other": "{{count}} important",
+    "minor": "{{count}} minor"
+  },
+  "summary": {
+    "heading": "## Review",
+    "verdict": "**Verdict: {{label}}**",
+    "found": "Found: **{{tally}}**.",
+    "none": "Nothing worth flagging.",
+    "missed": "### What I missed",
+    "commit": "_Commit {{sha}}_",
+    "why": "*Why:*",
+    "how": "*How to fix:*"
+  }
+}

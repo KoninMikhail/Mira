@@ -1,0 +1,29 @@
+---
+description: Pick a task workflow from .agents/workflows/ before planning or changing anything
+alwaysApply: true
+---
+
+# Workflows
+
+After reading the memory bank and before planning, pick the workflow that matches the task
+from [`.agents/workflows/README.md`](../../.agents/workflows/README.md) and follow its steps.
+Name the chosen workflow in the chat in one line.
+
+| Task, or the paths it touches | Workflow |
+| --- | --- |
+| New behavior: feature, ChatOps command, policy option, integration | `feature-development.md` |
+| Wrong behavior, crash, review not posted, bad findings | `bug-fixing.md` |
+| `harness/**`, prompts, `pack.yml` | `harness-change.md` |
+| `src/contracts/worker/**`, command or result shape | `worker-contract-change.md` |
+| `src/adapters/llm/**`, `WORKER_ENGINE`, a new model SDK | `llm-engine.md` |
+| "update memory bank", `.agents/instructions/**`, docs drifted from code | `memory-bank-sync.md` |
+| Clean up the project or a module to `conventions.md` (barrels, file split, helpers, env) | `conventions-cleanup.md` |
+
+- A task that fits two workflows follows the broader one and pulls in the steps of the narrower
+  one where its paths are touched (a feature that changes the contract also runs
+  `worker-contract-change.md` for that part).
+- No workflow fits (a question, a one-line typo, a config tweak with no behavior change): say so
+  and work without one. The skills and rules still apply.
+- A workflow orders the steps; the skills and role prompts it links to define how. When they
+  disagree, follow the skill and fix the workflow in a `docs(agents)` commit.
+- The stop gate of `autonomous-task` applies inside every workflow.

@@ -1,0 +1,23 @@
+/**
+ * Default project policy applied when YAML omits fields or a project has no override. Matches
+ * docs/03-reference/policy-config.md §4.1 and docs/04-architecture/triggers.md defaults
+ * (`review_on: [open, ready, manual]`).
+ */
+import type { ProjectPolicy } from './types.ts';
+
+export const defaultProjectPolicy: ProjectPolicy = {
+  reviewOn: {
+    open: true,
+    ready: true,
+    push: false,
+    reopen: false,
+    manual: true,
+  },
+  strictness: 'balanced',
+  ignoredGlobs: ['**/*.lock', '**/package-lock.json', '**/dist/**', '**/*.min.js'],
+  decomposition: {
+    mode: 'single',
+  },
+  model: '',
+  locale: 'ru',
+};

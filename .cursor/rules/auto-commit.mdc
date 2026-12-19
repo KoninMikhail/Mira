@@ -1,0 +1,20 @@
+---
+description: When to commit. Message, staging, hooks, and releases live in the commit-messages skill.
+alwaysApply: true
+---
+
+# Auto-commits
+
+Make commits yourself at key points — do not wait for a separate request every time. Commit logically
+complete chunks that are in a **working state**; do not commit something known to be broken.
+
+How a commit is written and made — message, scopes, staging, Windows, hooks, push, and releases —
+is [`.agents/skills/commit-messages`](../../.agents/skills/commit-messages/SKILL.md). Follow that
+skill. It is the source for those rules.
+
+## When to commit
+
+- A logical block is finished: a feature increment, a refactoring step, a fix, a documentation block, config.
+- Before starting a risky or large change — checkpoint the current working state.
+- After [`verify-change`](../../.agents/skills/verify-change/SKILL.md) passes, when those checks fit the size of the change.
+- One atomic commit = one meaning; do not commit every small change and do not mix unrelated changes.

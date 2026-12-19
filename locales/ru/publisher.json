@@ -1,0 +1,41 @@
+{
+  "verdict": {
+    "ok": "можно мержить",
+    "risks": "есть риски",
+    "blockers": "так мержить нельзя"
+  },
+  "severity": {
+    "critical": "Критично",
+    "major": "Важно",
+    "minor": "На заметку"
+  },
+  "category": {
+    "bug": "баг",
+    "security": "безопасность",
+    "perf": "производительность",
+    "requirements": "задача",
+    "maintainability": "сопровождение",
+    "style": "стиль"
+  },
+  "tally": {
+    "critical_one": "{{count}} критичное",
+    "critical_few": "{{count}} критичных",
+    "critical_many": "{{count}} критичных",
+    "critical_other": "{{count}} критичных",
+    "major_one": "{{count}} важное",
+    "major_few": "{{count}} важных",
+    "major_many": "{{count}} важных",
+    "major_other": "{{count}} важных",
+    "minor": "{{count}} на заметку"
+  },
+  "summary": {
+    "heading": "## Сделала ревью",
+    "verdict": "**Вердикт: {{label}}**",
+    "found": "Нашла: **{{tally}}**.",
+    "none": "Замечаний по делу нет — придраться почти не к чему.",
+    "missed": "### Что не доглядела",
+    "commit": "_Коммит {{sha}}_",
+    "why": "*Почему:*",
+    "how": "*Как поправить:*"
+  }
+}

@@ -1,0 +1,5 @@
+# Harness for a worker that runs Claude Code (WORKER_ENGINE=cli).
+# Every model on this worker uses the claude-code pack.
+version: 1
+default: claude-code
+models: []

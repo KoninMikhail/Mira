@@ -1,0 +1,107 @@
+/** Reply handler: trimmed body, chat channel, optional CI section, empty output. */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { sampleReplyCommand } from '../../../contracts/worker/fixtures.ts';
+import type { CiContext, ReplyCommand } from '../../../contracts/worker/index.ts';
+import { isPresent } from '../../../shared/lib/guards/index.ts';
+import { HandlerFailure, type HandlerContext } from '../../runtime/index.ts';
+import {
+  FakeClock,
+  FakeLlmRunner,
+  testHarnessPack,
+  FakeWorkspace,
+  silentLogger,
+  type FakeLlmStep,
+} from '../../testing/index.ts';
+import { createReplyHandler } from './handle-reply.ts';
+
+const TEMPLATE = 'K={{chat.kind}} U={{chat.user_message}} T={{chat.thread}}';
+const DIFF = 'DIFF';
+const RULES = 'RULES';
+
+function harness(
+  options: { steps?: FakeLlmStep[]; channel?: 'thread' | 'root'; ci?: CiContext } = {},
+): {
+  ctx: HandlerContext<ReplyCommand>;
+  llm: FakeLlmRunner;
+} {
+  const base = sampleReplyCommand();
+  const payload = { ...base.payload };
+  if (isPresent(options.channel))
+    payload.channel = options.channel;
+  if (isPresent(options.ci))
+    payload.ci = options.ci;
+  const command: ReplyCommand = { ...base, payload };
+  const llm = new FakeLlmRunner(options.steps ?? []);
+  const ctx: HandlerContext<ReplyCommand> = {
+    command,
+    workspace: new FakeWorkspace({ diff: DIFF, rules: RULES }),
+    llm,
+    harness: testHarnessPack({ files: { 'prompts/assistant.md': TEMPLATE } }),
+    tools: undefined,
+    signal: new AbortController().signal,
+    deadlineAt: new Date(Date.now() + 60_000),
+    logger: silentLogger,
+    clock: new FakeClock(),
+  };
+  return { ctx, llm };
+}
+
+function userContent(llm: FakeLlmRunner): string {
+  const task = llm.tasks[0];
+  assert.ok(task);
+  assert.equal(task.messages.length, 2);
+  assert.deepEqual(task.output, { type: 'text' });
+  const content = task.messages[1]?.content;
+  assert.ok(content);
+  return content;
+}
+
+void test('reply returns the trimmed body and renders the thread prompt', async () => {
+  const handler = createReplyHandler();
+  const { ctx, llm } = harness({ steps: ['  Because.  '] });
+  const result = await handler.handle(ctx);
+  const user = userContent(llm);
+
+  assert.equal(handler.kind, 'reply');
+  assert.equal(handler.needsWorkspace, true);
+  assert.deepEqual(result.output, { body: 'Because.' });
+  assert.deepEqual(result.degradations, []);
+  assert.equal(user, 'K=thread U=Why? T=- **mira**\nFinding text\n\n# Unified diff\nDIFFRULES');
+  assert.equal(user.includes('# CI status'), false);
+});
+
+void test('reply renders a root channel as chat.kind', async () => {
+  const { ctx, llm } = harness({ steps: ['Answer'], channel: 'root' });
+  await createReplyHandler().handle(ctx);
+  const user = userContent(llm);
+  assert.equal(user.startsWith('K=root U=Why?'), true);
+});
+
+void test('reply inserts the CI section between the diff and the rules', async () => {
+  const ci: CiContext = {
+    status: 'red',
+    failures: [{ jobName: 'test', status: 'failed', excerpt: 'boom' }],
+  };
+  const { ctx, llm } = harness({ steps: ['Because.'], ci });
+  await createReplyHandler().handle(ctx);
+  const user = userContent(llm);
+  assert.equal(
+    user,
+    'K=thread U=Why? T=- **mira**\nFinding text\n\n# Unified diff\nDIFF\n\n# CI status\nred\n- test (failed)\n```\nboom\n```RULES',
+  );
+});
+
+void test('an empty reply is a permanent output failure', async () => {
+  const { ctx } = harness({ steps: [''] });
+  await assert.rejects(createReplyHandler().handle(ctx), (error: unknown) => {
+    assert.ok(error instanceof HandlerFailure);
+    assert.deepEqual(error.failure, {
+      class: 'permanent',
+      code: 'output',
+      message: 'LLM assistant reply was empty',
+    });
+    return true;
+  });
+});
