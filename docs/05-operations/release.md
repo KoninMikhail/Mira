@@ -8,7 +8,7 @@ job in a reviewed project's GitLab CI.
 
 | Workflow | When | What it does |
 | --- | --- | --- |
-| [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) | Pull request and push to `main` | `typecheck`, `lint`, `test`, and a local build of `core`, `worker`, and the four CLI worker images (no push) |
+| [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) | Pull request and push to `main` | `typecheck`, `lint`, `test`, and a local build of `core`, `worker-api`, and the four CLI worker images (no push) |
 | [`.github/workflows/release.yml`](../../.github/workflows/release.yml) | Push to `main` | [release-please](https://github.com/googleapis/release-please) opens or updates a release PR. Merging that PR tags `vX.Y.Z`, writes the GitHub release, and pushes the runtime images |
 
 On a release-please pull request, CI checks that `package.json` and
@@ -42,28 +42,28 @@ The tag is `vX.Y.Z` (no component prefix). There is no `latest` tag.
 
 One release publishes both targets from `deploy/Dockerfile` and the four CLI
 workers from `deploy/cli-workers/`. Each image is tagged with the version
-(without `v`) and the full commit SHA. See [ADR 002](../04-architecture/adr/002-cli-worker-images.md).
+(without `v`) and the full commit SHA. See [ADR 003](../04-architecture/adr/003-worker-api-and-cli-images.md).
 
 | Target | GHCR name |
 | --- | --- |
 | `core` | `ghcr.io/<owner>/<repo>/core` |
-| `worker` | `ghcr.io/<owner>/<repo>/worker` |
-| OpenCode CLI worker | `ghcr.io/<owner>/<repo>/worker-opencode` |
-| Claude Code CLI worker | `ghcr.io/<owner>/<repo>/worker-claude` |
-| Cursor Agent CLI worker | `ghcr.io/<owner>/<repo>/worker-cursor` |
-| Codex CLI worker | `ghcr.io/<owner>/<repo>/worker-codex` |
+| `worker-api` | `ghcr.io/<owner>/<repo>/worker-api` |
+| OpenCode CLI worker | `ghcr.io/<owner>/<repo>/worker-cli-opencode` |
+| Claude Code CLI worker | `ghcr.io/<owner>/<repo>/worker-cli-claude` |
+| Cursor Agent CLI worker | `ghcr.io/<owner>/<repo>/worker-cli-cursor` |
+| Codex CLI worker | `ghcr.io/<owner>/<repo>/worker-cli-codex` |
 
 For this GitHub repository that is:
 
 ```text
 ghcr.io/koninmikhail/mira-gitlab-review-assistant/core:0.1.0
 ghcr.io/koninmikhail/mira-gitlab-review-assistant/core:<sha>
-ghcr.io/koninmikhail/mira-gitlab-review-assistant/worker:0.1.0
-ghcr.io/koninmikhail/mira-gitlab-review-assistant/worker:<sha>
-ghcr.io/koninmikhail/mira-gitlab-review-assistant/worker-opencode:0.1.0
-ghcr.io/koninmikhail/mira-gitlab-review-assistant/worker-claude:0.1.0
-ghcr.io/koninmikhail/mira-gitlab-review-assistant/worker-cursor:0.1.0
-ghcr.io/koninmikhail/mira-gitlab-review-assistant/worker-codex:0.1.0
+ghcr.io/koninmikhail/mira-gitlab-review-assistant/worker-api:0.1.0
+ghcr.io/koninmikhail/mira-gitlab-review-assistant/worker-api:<sha>
+ghcr.io/koninmikhail/mira-gitlab-review-assistant/worker-cli-opencode:0.1.0
+ghcr.io/koninmikhail/mira-gitlab-review-assistant/worker-cli-claude:0.1.0
+ghcr.io/koninmikhail/mira-gitlab-review-assistant/worker-cli-cursor:0.1.0
+ghcr.io/koninmikhail/mira-gitlab-review-assistant/worker-cli-codex:0.1.0
 ```
 
 `GITHUB_TOKEN` pushes to GHCR. No extra token is required for the same
@@ -71,26 +71,26 @@ repository.
 
 If both `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` are set as Actions
 secrets, the same tags are also pushed to `docker.io/<user>/mira-review-core`,
-`docker.io/<user>/mira-review-worker`, and
+`docker.io/<user>/mira-review-worker-api`, and
 `docker.io/<user>/mira-review-worker-<cli>`. Without those secrets, only GHCR
 is used.
 
 To push an existing tag again, run the Release workflow manually
-(`workflow_dispatch`) and choose `core`, `worker`, `cli`, or `all`.
-Choosing `worker` also republishes the four CLI images, because they are
+(`workflow_dispatch`) and choose `core`, `worker-api`, `cli`, or `all`.
+Choosing `worker-api` also republishes the four CLI images, because they are
 built from that worker image.
 
 ## Run a published release
 
 Leave the variables unset to keep building `mira-review-bot:core` and
-`mira-review-bot:worker` on the server. To run a published pair, set both in
+`mira-review-bot:worker-api` on the server. To run a published pair, set both in
 `deploy/.env`, log in to the registry, and start the stack. `scripts/app/up.sh`
 pulls and does not rebuild when both are set.
 
 ```bash
 # deploy/.env
 MIRA_CORE_IMAGE=ghcr.io/koninmikhail/mira-gitlab-review-assistant/core:0.1.0
-MIRA_WORKER_IMAGE=ghcr.io/koninmikhail/mira-gitlab-review-assistant/worker:0.1.0
+MIRA_WORKER_IMAGE=ghcr.io/koninmikhail/mira-gitlab-review-assistant/worker-api:0.1.0
 ```
 
 ```bash

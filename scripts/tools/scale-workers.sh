@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Scale the worker service (image mira-review-bot:worker). Usage: scale-workers.sh <N>.
+# Scale the worker service (image mira-review-bot:worker-api). Usage: scale-workers.sh <N>.
 # Core services (api, orchestrator) stay on mira-review-bot:core.
 source "$(dirname "$0")/../lib/common.sh"
 

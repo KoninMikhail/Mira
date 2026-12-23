@@ -10,7 +10,7 @@ From the repository root:
 
 ```bash
 docker build -f examples/cli-claude-code/Dockerfile \
-  --build-arg WORKER_IMAGE=ghcr.io/<owner>/<repo>/worker:<version> \
+  --build-arg WORKER_IMAGE=ghcr.io/<owner>/<repo>/worker-api:<version> \
   -t mira-worker-claude-code .
 ```
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Open an interactive shell in a service (default: worker, image mira-review-bot:worker).
+# Open an interactive shell in a service (default: worker, image mira-review-bot:worker-api).
 # api and orchestrator are separate containers on mira-review-bot:core.
 source "$(dirname "$0")/../lib/common.sh"
 

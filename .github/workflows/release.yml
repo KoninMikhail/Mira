@@ -11,7 +11,7 @@ on:
         options:
           - none
           - core
-          - worker
+          - worker-api
           - cli
           - all
         default: none
@@ -54,16 +54,16 @@ jobs:
           if [ "${RELEASED}" = "true" ] || [ "${PUBLISH_EXISTING}" = "core" ] || [ "${PUBLISH_EXISTING}" = "all" ]; then
             core=true
           fi
-          if [ "${RELEASED}" = "true" ] || [ "${PUBLISH_EXISTING}" = "worker" ] || [ "${PUBLISH_EXISTING}" = "all" ]; then
+          if [ "${RELEASED}" = "true" ] || [ "${PUBLISH_EXISTING}" = "worker-api" ] || [ "${PUBLISH_EXISTING}" = "all" ]; then
             worker=true
           fi
-          if [ "${RELEASED}" = "true" ] || [ "${PUBLISH_EXISTING}" = "cli" ] || [ "${PUBLISH_EXISTING}" = "worker" ] || [ "${PUBLISH_EXISTING}" = "all" ]; then
+          if [ "${RELEASED}" = "true" ] || [ "${PUBLISH_EXISTING}" = "cli" ] || [ "${PUBLISH_EXISTING}" = "worker-api" ] || [ "${PUBLISH_EXISTING}" = "all" ]; then
             cli=true
           fi
           echo "core=${core}" >> "$GITHUB_OUTPUT"
           echo "worker=${worker}" >> "$GITHUB_OUTPUT"
           echo "cli=${cli}" >> "$GITHUB_OUTPUT"
-          echo "Publish core image: ${core}; publish worker image: ${worker}; publish CLI images: ${cli}"
+          echo "Publish core image: ${core}; publish worker-api image: ${worker}; publish CLI images: ${cli}"
 
   publish-images:
     name: Publish runtime images
@@ -94,19 +94,19 @@ jobs:
           fi
           ghcr="ghcr.io/${GITHUB_REPOSITORY,,}"
           core="${ghcr}/core:${version}"$'\n'"${ghcr}/core:${GITHUB_SHA}"
-          worker="${ghcr}/worker:${version}"$'\n'"${ghcr}/worker:${GITHUB_SHA}"
-          opencode="${ghcr}/worker-opencode:${version}"$'\n'"${ghcr}/worker-opencode:${GITHUB_SHA}"
-          claude="${ghcr}/worker-claude:${version}"$'\n'"${ghcr}/worker-claude:${GITHUB_SHA}"
-          cursor="${ghcr}/worker-cursor:${version}"$'\n'"${ghcr}/worker-cursor:${GITHUB_SHA}"
-          codex="${ghcr}/worker-codex:${version}"$'\n'"${ghcr}/worker-codex:${GITHUB_SHA}"
+          worker="${ghcr}/worker-api:${version}"$'\n'"${ghcr}/worker-api:${GITHUB_SHA}"
+          opencode="${ghcr}/worker-cli-opencode:${version}"$'\n'"${ghcr}/worker-cli-opencode:${GITHUB_SHA}"
+          claude="${ghcr}/worker-cli-claude:${version}"$'\n'"${ghcr}/worker-cli-claude:${GITHUB_SHA}"
+          cursor="${ghcr}/worker-cli-cursor:${version}"$'\n'"${ghcr}/worker-cli-cursor:${GITHUB_SHA}"
+          codex="${ghcr}/worker-cli-codex:${version}"$'\n'"${ghcr}/worker-cli-codex:${GITHUB_SHA}"
           if [ -n "${DOCKERHUB_USERNAME}" ] && [ -n "${DOCKERHUB_TOKEN}" ]; then
             user="${DOCKERHUB_USERNAME,,}"
             core="${core}"$'\n'"docker.io/${user}/mira-review-core:${version}"$'\n'"docker.io/${user}/mira-review-core:${GITHUB_SHA}"
-            worker="${worker}"$'\n'"docker.io/${user}/mira-review-worker:${version}"$'\n'"docker.io/${user}/mira-review-worker:${GITHUB_SHA}"
-            opencode="${opencode}"$'\n'"docker.io/${user}/mira-review-worker-opencode:${version}"$'\n'"docker.io/${user}/mira-review-worker-opencode:${GITHUB_SHA}"
-            claude="${claude}"$'\n'"docker.io/${user}/mira-review-worker-claude:${version}"$'\n'"docker.io/${user}/mira-review-worker-claude:${GITHUB_SHA}"
-            cursor="${cursor}"$'\n'"docker.io/${user}/mira-review-worker-cursor:${version}"$'\n'"docker.io/${user}/mira-review-worker-cursor:${GITHUB_SHA}"
-            codex="${codex}"$'\n'"docker.io/${user}/mira-review-worker-codex:${version}"$'\n'"docker.io/${user}/mira-review-worker-codex:${GITHUB_SHA}"
+            worker="${worker}"$'\n'"docker.io/${user}/mira-review-worker-api:${version}"$'\n'"docker.io/${user}/mira-review-worker-api:${GITHUB_SHA}"
+            opencode="${opencode}"$'\n'"docker.io/${user}/mira-review-worker-cli-opencode:${version}"$'\n'"docker.io/${user}/mira-review-worker-cli-opencode:${GITHUB_SHA}"
+            claude="${claude}"$'\n'"docker.io/${user}/mira-review-worker-cli-claude:${version}"$'\n'"docker.io/${user}/mira-review-worker-cli-claude:${GITHUB_SHA}"
+            cursor="${cursor}"$'\n'"docker.io/${user}/mira-review-worker-cli-cursor:${version}"$'\n'"docker.io/${user}/mira-review-worker-cli-cursor:${GITHUB_SHA}"
+            codex="${codex}"$'\n'"docker.io/${user}/mira-review-worker-cli-codex:${version}"$'\n'"docker.io/${user}/mira-review-worker-cli-codex:${GITHUB_SHA}"
             echo "dockerhub=true" >> "$GITHUB_OUTPUT"
           else
             echo "Docker Hub credentials are unset; pushing GHCR only."
@@ -159,13 +159,13 @@ jobs:
           push: true
           tags: ${{ steps.image.outputs.core_tags }}
 
-      - name: Build worker image
+      - name: Build worker-api image
         if: needs.release-please.outputs.publish_worker == 'true' || needs.release-please.outputs.publish_cli == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: deploy/Dockerfile
-          target: worker
+          target: worker-api
           push: false
           load: true
           tags: ${{ steps.image.outputs.worker_tags }}
@@ -174,9 +174,9 @@ jobs:
         if: needs.release-please.outputs.publish_cli == 'true'
         env:
           WORKER_TAGS: ${{ steps.image.outputs.worker_tags }}
-        run: docker tag "$(printf '%s\n' "${WORKER_TAGS}" | head -n 1)" mira-review-bot:worker
+        run: docker tag "$(printf '%s\n' "${WORKER_TAGS}" | head -n 1)" mira-review-bot:worker-api
 
-      - name: Push worker image
+      - name: Push worker-api image
         if: needs.release-please.outputs.publish_worker == 'true'
         env:
           WORKER_TAGS: ${{ steps.image.outputs.worker_tags }}
@@ -205,7 +205,7 @@ jobs:
               tag_args+=(-t "${tag}")
             done <<< "${tags}"
             docker build \
-              --build-arg WORKER_IMAGE=mira-review-bot:worker \
+              --build-arg WORKER_IMAGE=mira-review-bot:worker-api \
               -f "deploy/cli-workers/${cli}/Dockerfile" \
               "${tag_args[@]}" \
               .

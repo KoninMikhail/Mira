@@ -47,14 +47,14 @@ src/
   shared/lib/      # shared layer: pure, domain-agnostic helpers, importable from every layer
                    #   guards/ errors/ filters/ formatters/ — <name>.ts + test + index.ts barrel
 harness/           # worker prompt packs: harness.yml, default/{prompts,system,pack.yml}
-examples/cli-claude-code/ # CLI pack and Dockerfile on the worker image
+examples/cli-claude-code/ # CLI pack and Dockerfile FROM the worker-api image
 deploy/cli-workers/ # one published worker image per agent CLI
 locales/{ru,en}/   # bot copy for i18next
 schema/            # findings.schema.json
 scripts/           # format/ (oxfmt line-break pass), lint/ (oxlint plugin, type-aware
                    #   boolean-shortcut rule + tests), app/ root/ tools/ (server ops shell scripts)
 test/integration/  # worker transport/ledger tests (outside npm test)
-deploy/            # Dockerfile (core, worker), cli-workers/, dev/prod compose
+deploy/            # Dockerfile (core, worker-api), cli-workers/, dev/prod compose
 docs/              # 00-onboarding … 05-operations
 .github/workflows/ # ci.yml, release.yml
 .planning/ graphify-out/ dist/   # GSD planning, code graph, build output (never edit dist/)

@@ -5,7 +5,7 @@
 #   rabbitmq ─┼─> api (healthz/webhook) + orchestrator(s) (review)
 #
 # Core services (api, orchestrator) share mira-review-bot:core.
-# The worker uses mira-review-bot:worker. Set MIRA_CORE_IMAGE and
+# The worker uses mira-review-bot:worker-api. Set MIRA_CORE_IMAGE and
 # MIRA_WORKER_IMAGE together to run a published release instead of these
 # local tags (docs/05-operations/release.md). Worker token files live under
 # ${MIRA_BASE}/secrets. Worker URL and model settings live in deploy/.env.worker
@@ -120,8 +120,8 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
-      target: worker
-    image: ${MIRA_WORKER_IMAGE:-mira-review-bot:worker}
+      target: worker-api
+    image: ${MIRA_WORKER_IMAGE:-mira-review-bot:worker-api}
     depends_on:
       rabbitmq:
         condition: service_healthy

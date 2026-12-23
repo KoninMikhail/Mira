@@ -2,7 +2,7 @@
 
 The target environment is a **dedicated server** with network access to `gitlab.ai-referent.ru` and the model API. Mira is not a job in a project's GitLab CI. Its own images are built and published by GitHub Actions — [release.md](./release.md).
 
-**Implemented:** two images from one Dockerfile (`core` and `worker`), four optional CLI worker images under `deploy/cli-workers/`, core roles `api` / `orchestrator`, a webhook, a RabbitMQ queue, and publishers (log or GitLab). The model worker checks out and calls the model; core publishes.
+**Implemented:** two images from one Dockerfile (`core` and `worker-api`), four optional CLI worker images under `deploy/cli-workers/`, core roles `api` / `orchestrator`, a webhook, a RabbitMQ queue, and publishers (log or GitLab). The model worker checks out and calls the model; core publishes.
 
 **Planned:** Postgres as the shared state store, publishing to the MR.
 
@@ -34,7 +34,7 @@ flowchart TB
     ORC -- publish --> GL
 ```
 
-Core image: `api`, `orchestrator`. Worker image: `worker`.
+Core image: `api`, `orchestrator`. Worker image: `worker-api`.
 
 - **orchestrator** — presence, CI, review key, dispatch, publication, `record`;
 - **worker** — checkout, model call, aggregate, normalize. It does not publish and it does not open the database;
@@ -79,9 +79,9 @@ File: `deploy/Dockerfile`. One multi-stage build, two targets, base `node:26-boo
 | `worker` | the model worker, own `ENTRYPOINT` | `git`, `ca-certificates`, model SDKs, `harness/`, `schema/` | optional `pg` |
 
 Published tags and how to run them — [release.md](./release.md).
-CLI worker images — [deploy/cli-workers](../../deploy/cli-workers/README.md) and [ADR 002](../04-architecture/adr/002-cli-worker-images.md).
+CLI worker images — [deploy/cli-workers](../../deploy/cli-workers/README.md) and [ADR 003](../04-architecture/adr/003-worker-api-and-cli-images.md).
 Upgrading to schema v2: [Upgrading from schema v1](../02-guides/customize-harness.md#upgrading-from-schema-v1).
-Local compose keeps `mira-review-bot:core` and `mira-review-bot:worker` unless `MIRA_CORE_IMAGE` and `MIRA_WORKER_IMAGE` are both set.
+Local compose keeps `mira-review-bot:core` and `mira-review-bot:worker-api` unless `MIRA_CORE_IMAGE` and `MIRA_WORKER_IMAGE` are both set.
 
 The shared build stage runs `npm ci` and `npm run build`. Each runtime stage runs `npm ci --omit=dev` (the worker also `--omit=optional`, which drops `pg`). The core stage then deletes the model SDK packages.
 
@@ -128,7 +128,7 @@ File: `deploy/docker-compose.dev.yml`. Core services (`api`, `orchestrator`) bui
 File: `deploy/docker-compose.prod.yml`.
 
 - `api` and `orchestrator` use image `${MIRA_CORE_IMAGE:-mira-review-bot:core}` and `env_file: deploy/.env`. They do not mount checkouts.
-- `worker` uses image `${MIRA_WORKER_IMAGE:-mira-review-bot:worker}`, has no `env_file`, and reads URL and model names from `deploy/.env.worker`.
+- `worker` uses image `${MIRA_WORKER_IMAGE:-mira-review-bot:worker-api}`, has no `env_file`, and reads URL and model names from `deploy/.env.worker`.
 - Worker tokens are Compose file secrets: `worker_llm_api_key` (`WORKER_LLM_API_KEY_FILE`) and `worker_git_token` (`WORKER_GIT_TOKEN_FILE`). Core never receives those files.
 
 ### Custom harness
@@ -137,7 +137,7 @@ Mount a directory over `MIRA_HARNESS_DIR` to replace the image's `harness/`. The
 
 ### CLI workers
 
-`WORKER_ENGINE=cli` runs a command from the pack. Ready images, one CLI each, are in [deploy/cli-workers](../../deploy/cli-workers/README.md). The default OpenCode image uses a free DeepSeek model and does not need `WORKER_LLM_API_KEY`. Point `MIRA_WORKER_IMAGE` at a CLI image to run it; prod compose still defaults to `mira-review-bot:worker`. The Claude Code example is [examples/cli-claude-code](../../examples/cli-claude-code).
+`WORKER_ENGINE=cli` runs a command from the pack. Ready images, one CLI each, are in [deploy/cli-workers](../../deploy/cli-workers/README.md). The default OpenCode image uses a free DeepSeek model and does not need `WORKER_LLM_API_KEY`. Point `MIRA_WORKER_IMAGE` at a CLI image to run it; prod compose still defaults to `mira-review-bot:worker-api`. The Claude Code example is [examples/cli-claude-code](../../examples/cli-claude-code).
 
 `--scale worker=N` still scales the worker image:
 

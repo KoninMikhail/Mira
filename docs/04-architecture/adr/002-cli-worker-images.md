@@ -1,6 +1,6 @@
 # 002. One published image per agent CLI
 
-- Status: Accepted
+- Status: Superseded by [003](./003-worker-api-and-cli-images.md) (target and image names only)
 - Date: 2026-12
 
 ## Scope
