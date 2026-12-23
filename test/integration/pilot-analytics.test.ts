@@ -8,8 +8,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
 
 import { PilotAnalytics } from '../../src/adapters/store/postgres/pilot-analytics.ts';
+import { migratePostgres } from '../../src/adapters/store/postgres/schema.ts';
 import { reportWindows } from '../../src/core/analytics/report-window.ts';
 import type { PilotEvent } from '../../src/core/analytics/types.ts';
+import { checkPilotOperations } from './check-pilot-operations.ts';
 
 void test('Postgres report: real windows, exposure before call, dedup, assessments, attribution and scope', async () => {
   const docker = (...args: string[]) => execFileSync('docker', args, { encoding: 'utf8' }).trim();
@@ -38,9 +40,19 @@ void test('Postgres report: real windows, exposure before call, dedup, assessmen
         await delay(100);
       }
 
+    await migratePostgres(pool);
+    // Upgrade an existing pilot without making pre-upgrade queue history look observed.
+    await pool.query(`CREATE TABLE pilot_project(project text PRIMARY KEY, since timestamptz NOT NULL DEFAULT now());
+      INSERT INTO pilot_project VALUES ('group/app','2026-03-02')`);
     const pilot = new PilotAnalytics(pool, ['group/app', 'group/empty']);
     await Promise.all([pilot.initialize(), pilot.initialize()]);
-    await pool.query("UPDATE pilot_project SET since='2026-03-02T00:00:00Z'");
+    const coverage = await pool.query(
+      "SELECT queue_since FROM pilot_project WHERE project='group/app'",
+    );
+    assert.ok(coverage.rows[0]?.queue_since instanceof Date);
+    await pool.query(
+      "UPDATE pilot_project SET since='2026-03-02T00:00:00Z', queue_since='2026-03-23T00:00:00Z'",
+    );
     const p = 'group/app';
     const at = (d: number) => `2026-03-${String(d).padStart(2, '0')}T12:00:00Z`;
     const fact = (
@@ -139,6 +151,8 @@ void test('Postgres report: real windows, exposure before call, dedup, assessmen
     const summaries = await pilot.rows('summary', windows, null, now);
     assert.equal(summaries[1]?.['active_projects'], 1);
     assert.equal(summaries[1]?.['configured_projects'], 2);
+    assert.equal(first?.['avg_queue_depth'], null);
+    await checkPilotOperations(pool, pilot);
   } finally {
     try {
       await pool.end();

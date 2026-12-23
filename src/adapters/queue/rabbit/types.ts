@@ -10,6 +10,7 @@ export interface PendingDedup {
 
 export interface RabbitDelivery {
   content: Buffer;
+  properties?: { headers?: Record<string, unknown> };
 }
 
 /** Narrow slice of an amqplib channel. Tests inject a fake. */
@@ -18,7 +19,12 @@ export interface RabbitChannelLike {
   sendToQueue(
     queue: string,
     content: Buffer,
-    options: { persistent: boolean; contentType: string; messageId: string },
+    options: {
+      persistent: boolean;
+      contentType: string;
+      messageId: string;
+      headers?: Record<string, string>;
+    },
   ): boolean;
   get(queue: string, options: { noAck: boolean }): Promise<RabbitDelivery | false>;
   ack(message: RabbitDelivery): void;

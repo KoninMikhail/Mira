@@ -172,7 +172,6 @@ async function main(): Promise<void> {
     logger.warn('execution.env_deprecated', { variable: 'MIRA_EXECUTION' });
   if (storeMode() !== 'postgres')
     throw new Error(`ROLE=${role} requires MIRA_STORE=postgres (worker command ledger)`);
-  const queue = await createQueue(logger);
   const botUsername = await resolveBotUsername(reader, logger);
   const pool = await createPgPool(databaseUrl());
   await migratePostgres(pool);
@@ -180,6 +179,7 @@ async function main(): Promise<void> {
     ? new PilotAnalytics(pool, analyticsConfig.projects)
     : undefined;
   await pilot?.initialize();
+  const queue = await createQueue(logger, pilot);
   const publisher = createPublisher({
     ...(pilot && { pilot }),
     store,
@@ -566,7 +566,7 @@ async function createStatusQuery(): Promise<SqliteReviewStatusQuery | PostgresRe
  * Build the job queue. RabbitMQ is the only queue (`MIRA_QUEUE=rabbit`, the
  * default) and needs `RABBIT_URL`. The worker acks after a successful review.
  */
-async function createQueue(logger: Logger): Promise<AppQueue> {
+async function createQueue(logger: Logger, pilot?: PilotAnalytics): Promise<AppQueue> {
   const mode = (process.env['MIRA_QUEUE'] ?? 'rabbit').trim().toLowerCase();
 
   if (mode !== 'rabbit')
@@ -584,7 +584,18 @@ async function createQueue(logger: Logger): Promise<AppQueue> {
 
   logger.info('queue.rabbit', { queue: queueName });
 
-  return RabbitQueue.open({ connection, queueName, dedup });
+  return RabbitQueue.open({
+    connection,
+    queueName,
+    dedup,
+    ...(pilot && {
+      observer: {
+        observes: (project) => pilot.projects.includes(project),
+        record: pilot.recordQueue.bind(pilot),
+        unavailable: (project) => logger.warn('analytics.queue.unavailable', { project }),
+      },
+    }),
+  });
 }
 
 /**

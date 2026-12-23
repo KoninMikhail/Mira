@@ -1,5 +1,15 @@
 import type { Dataset } from '../../../core/analytics/types.ts';
 
+const operations = [
+  'timed_reviews',
+  'avg_review_seconds',
+  'stuck_reviews',
+  'became_stuck_reviews',
+  'queue_observed_seconds',
+  'avg_queue_depth',
+  'avg_queue_wait_seconds',
+];
+
 export const COLUMNS: Record<Dataset, string[]> = {
   summary: [
     'period_start',
@@ -9,6 +19,7 @@ export const COLUMNS: Record<Dataset, string[]> = {
     'active_projects',
     'reviewed_mrs',
     'period_status',
+    ...operations,
   ],
   trends: [
     'period_start',
@@ -35,6 +46,7 @@ export const COLUMNS: Record<Dataset, string[]> = {
     'returning_pct_delta_pp',
     'top_caller_pct_delta_pp',
     'mira_first_pct_delta_pp',
+    ...operations,
   ],
   findings: ['period_start', 'project', 'mr', 'fingerprint', 'first_published_at', 'assessment'],
   participants: [

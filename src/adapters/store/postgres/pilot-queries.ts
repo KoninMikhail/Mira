@@ -1,8 +1,10 @@
+import { pilotOperationsSql } from './pilot-operations-sql.ts';
+
 // Restrict every fact set to the authorized project list before joining dimensions.
 const BASE = `WITH periods AS (
   SELECT * FROM jsonb_to_recordset($1::jsonb) AS w(start_at timestamptz,end_at timestamptz,partial boolean)
 ), windows AS (
-  SELECT w.*,p.project,p.since,least(w.end_at,$3::timestamptz) AS until
+  SELECT w.*,p.project,p.since,p.queue_since,least(w.end_at,$3::timestamptz) AS until
   FROM periods w CROSS JOIN pilot_project p WHERE p.project=ANY($2::text[])
 ), events AS NOT MATERIALIZED (
   SELECT * FROM pilot_event WHERE project=ANY($2::text[]) AND at <= $3::timestamptz
@@ -22,7 +24,7 @@ const BASE = `WITH periods AS (
 )`;
 
 const START = `to_char(w.start_at AT TIME ZONE 'UTC','YYYY-MM-DD') AS period_start`;
-const BY_PERIOD = `${BASE}
+const BY_PERIOD = `
 SELECT ${START},to_char(w.end_at AT TIME ZONE 'UTC','YYYY-MM-DD') AS period_end,w.project,
   CASE WHEN w.until<=w.since THEN 'no_data'
        WHEN w.partial OR w.start_at<w.since THEN 'partial' ELSE 'complete' END AS period_status,
@@ -84,7 +86,7 @@ CROSS JOIN LATERAL (
 ) u
 `;
 
-const TRENDS = `WITH metrics AS (${BY_PERIOD})
+const TRENDS = `${BASE}, metrics AS (${BY_PERIOD}), ops AS (${pilotOperationsSql(true)})
   SELECT *,${['returning_pct', 'top_caller_pct', 'mira_first_pct']
     .map(
       (col) =>
@@ -92,18 +94,20 @@ const TRENDS = `WITH metrics AS (${BY_PERIOD})
      THEN round((${col}-lag(${col}) OVER prev)::numeric,1)::float8 END AS ${col}_delta_pp`,
     )
     .join(',')}
-  FROM metrics WINDOW prev AS (PARTITION BY project ORDER BY period_start) ORDER BY period_start,project`;
+  FROM metrics JOIN ops USING (period_start,project)
+  WINDOW prev AS (PARTITION BY project ORDER BY period_start) ORDER BY period_start,project`;
 
 export const REPORT_QUERIES = {
   trends: TRENDS,
-  summary: `WITH metrics AS (${BY_PERIOD})
+  summary: `${BASE}, metrics AS (${BY_PERIOD}), ops AS (${pilotOperationsSql(false)}), adoption AS (
     SELECT period_start,period_end,count(*)::int AS configured_projects,
     count(reviewed_mrs)::int AS observed_projects,
     CASE WHEN count(reviewed_mrs)>0 THEN count(*) FILTER (WHERE reviewed_mrs>0)::int END AS active_projects,
     sum(reviewed_mrs)::int AS reviewed_mrs,
     CASE WHEN bool_and(period_status='complete') THEN 'complete'
       WHEN bool_and(period_status='no_data') THEN 'no_data' ELSE 'partial' END AS period_status
-    FROM metrics GROUP BY period_start,period_end ORDER BY period_start`,
+    FROM metrics GROUP BY period_start,period_end)
+    SELECT * FROM adoption JOIN ops USING (period_start) ORDER BY period_start`,
   findings: `${BASE} SELECT ${START},w.project,a.mr,a.key AS fingerprint,
     to_char(a.at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS first_published_at,a.assessment
     FROM windows w JOIN events a ON a.project=w.project AND a.kind='finding'

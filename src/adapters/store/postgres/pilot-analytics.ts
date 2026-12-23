@@ -18,6 +18,12 @@ export class PilotAnalytics {
         PERFORM pg_advisory_xact_lock(187931025);
         CREATE TABLE IF NOT EXISTS pilot_project (
           project text PRIMARY KEY, since timestamptz NOT NULL DEFAULT now());
+        ALTER TABLE pilot_project ADD COLUMN IF NOT EXISTS queue_since timestamptz NOT NULL DEFAULT now();
+        CREATE TABLE IF NOT EXISTS pilot_queue_span (
+          project text NOT NULL REFERENCES pilot_project, admission text NOT NULL,
+          admitted_at timestamptz NOT NULL, taken_at timestamptz,
+          PRIMARY KEY (project,admission));
+        CREATE INDEX IF NOT EXISTS pilot_queue_taken ON pilot_queue_span(project,taken_at);
         CREATE TABLE IF NOT EXISTS pilot_event (
           project text NOT NULL REFERENCES pilot_project, mr integer NOT NULL,
           kind text NOT NULL, key text NOT NULL, at timestamptz NOT NULL,
@@ -42,6 +48,25 @@ export class PilotAnalytics {
         AS e(kind text,key text,at timestamptz,actor text,name text)
       ON CONFLICT DO NOTHING`,
       [project, mr, JSON.stringify(facts)],
+    );
+  }
+
+  /** Either producer or consumer can arrive first; redeliveries retain the first take. */
+  async recordQueue(
+    project: string,
+    id: string,
+    admittedAt: string,
+    takenAt?: string,
+  ): Promise<void> {
+    if (!this.projects.includes(project))
+      return;
+    await this.pool.query(
+      `INSERT INTO pilot_queue_span(project,admission,admitted_at,taken_at)
+      VALUES ($1,$2,$3,CASE WHEN $4::timestamptz IS NULL THEN NULL ELSE greatest($3::timestamptz,$4::timestamptz) END)
+      ON CONFLICT (project,admission) DO UPDATE SET taken_at=excluded.taken_at
+      WHERE excluded.taken_at IS NOT NULL AND
+        (pilot_queue_span.taken_at IS NULL OR pilot_queue_span.taken_at>excluded.taken_at)`,
+      [project, id, admittedAt, takenAt ?? null],
     );
   }
 

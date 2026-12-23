@@ -6,6 +6,8 @@
  *
  * Dedup of a pending key is {@link PendingDedup}, not a Rabbit feature.
  */
+import { randomUUID } from 'node:crypto';
+
 import type { JobKey, ReviewJob } from '../../../core/domain/index.ts';
 import type { Queue } from '../../../core/ports/index.ts';
 import { DEFAULT_POLL_MS } from './constants.ts';
@@ -27,6 +29,7 @@ export class RabbitQueue implements Queue {
   private readonly queueName: string;
   private readonly dedup: PendingDedup;
   private readonly pollMs: number;
+  private readonly observer: RabbitQueueOptions['observer'];
   private channel: RabbitChannelLike | undefined;
   private readonly inflight = new Map<string, RabbitDelivery>();
   private chain: Promise<unknown> = Promise.resolve();
@@ -37,6 +40,7 @@ export class RabbitQueue implements Queue {
     this.queueName = options.queueName;
     this.dedup = options.dedup;
     this.pollMs = options.pollMs ?? DEFAULT_POLL_MS;
+    this.observer = options.observer;
     this.channel = channel;
   }
 
@@ -56,28 +60,33 @@ export class RabbitQueue implements Queue {
     if (!claimed)
       return false;
 
+    let stamp: { id: string; at: string } | undefined;
     try {
-      const published = await this.exclusive(() => {
+      await this.exclusive(() => {
         const channel = this.requireChannel();
-        return Promise.resolve(
-          channel.sendToQueue(this.queueName, Buffer.from(JSON.stringify(job)), {
-            persistent: true,
-            contentType: 'application/json',
-            messageId: key,
-          }),
-        );
+        if (this.observer?.observes(job.projectId))
+          stamp = { id: randomUUID(), at: new Date().toISOString() };
+        // amqplib false means buffered under backpressure, not rejected.
+        channel.sendToQueue(this.queueName, Buffer.from(JSON.stringify(job)), {
+          persistent: true,
+          contentType: 'application/json',
+          messageId: key,
+          ...(stamp && { headers: { 'mira-queue-id': stamp.id, 'mira-queued-at': stamp.at } }),
+        });
+        return Promise.resolve();
       });
-
-      if (!published) {
-        await this.dedup.release(key);
-        return false;
-      }
-
-      return true;
     } catch (err) {
       await this.dedup.release(key);
       throw err;
     }
+    if (stamp && this.observer)
+      try {
+        await this.observer.record(job.projectId, stamp.id, stamp.at);
+      } catch {
+        // Do not republish a buffered delivery. Its headers repair the span on take.
+        this.observer.unavailable(job.projectId);
+      }
+    return true;
   }
 
   async dequeue(): Promise<ReviewJob | undefined> {
@@ -175,6 +184,29 @@ export class RabbitQueue implements Queue {
       this.requireChannel().nack(message, false, false);
       return undefined;
     }
+    const headers = message.properties?.headers;
+    const id = headers?.['mira-queue-id'];
+    const at = headers?.['mira-queued-at'];
+    const validStamp =
+      typeof id === 'string'
+      && /^[a-f0-9-]{36}$/.test(id)
+      && typeof at === 'string'
+      && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(at)
+      && Number.isFinite(Date.parse(at));
+    if (this.observer?.observes(job.projectId) && validStamp)
+      try {
+        await this.observer.record(
+          job.projectId,
+          id,
+          new Date(at).toISOString(),
+          new Date().toISOString(),
+        );
+      } catch {
+        this.observer.unavailable(job.projectId);
+        this.requireChannel().nack(message, false, true);
+        return undefined;
+      }
+
     this.inflight.set(jobKeyOf(job), message);
     return job;
   }

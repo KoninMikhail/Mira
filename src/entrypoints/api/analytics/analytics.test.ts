@@ -20,7 +20,16 @@ void test('export requires scoped credentials even on loopback; files and dashbo
       projects: ['org/app'],
       rows: async (dataset) => {
         queried.push(dataset);
-        return [{ project: '=test', period_start: '2026-03-01', mr: 2 }];
+        return [
+          {
+            project: '=test',
+            period_start: '2026-03-01',
+            mr: 2,
+            avg_review_seconds: 95,
+            stuck_reviews: 2,
+            avg_queue_depth: 0.5,
+          },
+        ];
       },
     },
   });
@@ -34,7 +43,9 @@ void test('export requires scoped credentials even on loopback; files and dashbo
       headers: { authorization: `Bearer ${key}` },
     });
   const dashboard = await fetch(`${base}/analytics`);
-  assert.match(await dashboard.text(), /Download Excel/);
+  const html = await dashboard.text();
+  assert.match(html, /Download Excel/);
+  assert.match(html, /avg_queue_depth/);
   assert.equal((await get('token=read', '')).status, 401);
   assert.equal((await get('dataset=participants')).status, 403);
   assert.equal((await get('project=another/app')).status, 403);
@@ -42,7 +53,12 @@ void test('export requires scoped credentials even on loopback; files and dashbo
   assert.deepEqual(queried, []);
   const csv = await get('format=csv');
   assert.match(csv.headers.get('content-disposition') ?? '', /\.csv/);
-  assert.match(await csv.text(), /"'=test"/);
+  const text = await csv.text();
+  assert.match(text, /"'=test"/);
+  assert.match(text, /avg_review_seconds/);
+  assert.match(text, /stuck_reviews/);
+  assert.match(text, /avg_queue_depth/);
+  assert.match(text, /"0.5"/);
   assert.equal((await get('format=json&dataset=participants', 'people')).status, 200);
   queried.length = 0;
   const excel = await get('format=xlsx');

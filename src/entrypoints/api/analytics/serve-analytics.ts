@@ -143,6 +143,26 @@ export async function serveAnalytics(
                 ['top_caller_pct', 'Largest individual share of human calls in this period.'],
                 ['mira_first_pct', 'Manually confirmed Mira-first / (Mira-first + human-first).'],
                 [
+                  'avg_review_seconds',
+                  'First dispatch to live GitLab publication, averaged over timed_reviews.',
+                ],
+                [
+                  'stuck_reviews',
+                  'Unfinished review commands older than 15 minutes at period close (now for the live period).',
+                ],
+                [
+                  'became_stuck_reviews',
+                  'Review commands that first exceeded 15 minutes during the period, even if they later completed.',
+                ],
+                [
+                  'avg_queue_depth',
+                  'Review-job seconds waiting for first intake pickup / observed wall seconds. Includes unfinished waits.',
+                ],
+                [
+                  'avg_queue_wait_seconds',
+                  'Mean time to first intake pickup among jobs taken in the period.',
+                ],
+                [
                   'updated_mrs',
                   'MRs updated within 168 hours of first published finding, before close. Recent cohorts may grow.',
                 ],

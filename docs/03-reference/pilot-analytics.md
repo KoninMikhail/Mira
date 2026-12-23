@@ -57,6 +57,26 @@ silently truncating. Split them by period or project. Neither key can submit ass
   Unassessed and not-confirmed findings are not failures. Later assessments update the
   original publication cohort, not the month of data entry.
 
+## Review time and queue
+
+These columns are available in both `trends` and `summary`:
+
+| Metric | Definition |
+|---|---|
+| `avg_review_seconds`, `timed_reviews` | Mean seconds from first worker command dispatch to live GitLab publication, grouped by publication time. Includes worker-queue time, retries and publication; excludes intake, CI waits and dry runs. No matched publications → blank mean. The summary weights by reviews, not projects. |
+| `became_stuck_reviews` | Distinct review commands still unfinished 15 minutes after first dispatch, counted once in the period they crossed that threshold. A retry does not restart this clock. “Overdue” is a latency signal, not proof of deadlock. |
+| `stuck_reviews` | How many of those commands were unfinished immediately before period end (or as of export for the live period). Includes overdue retry waits; excludes closed failures and expirations at that cutoff. Operational command counts include dry runs, never chat or description commands. |
+| `avg_queue_depth` | Time-weighted number of review jobs waiting in the **intake** queue: sum of each waiting interval clipped to the observed period / observed wall seconds. Includes jobs still waiting. Two jobs waiting half the period give 1. This is not the worker command queue, CI waiting or running work. |
+| `avg_queue_wait_seconds` | Mean seconds from intake submission to first pickup for jobs taken during the period. May include waiting from a preceding period. Blank if no pickups. |
+| `queue_observed_seconds` | Length of observed wall time; if a project joined mid-period only the observed portion counts. The summary adds job-seconds across observed projects and divides by wall time since the first project's coverage started. |
+
+Duration and overdue metrics use retained publication and command history. Queue history begins
+when the upgraded core roles start tracking the pilot: blank before collection, zero for an
+observed empty queue. Restart both core roles on rollout. Pre-upgrade messages have no intake
+stamp. Capture uses the first pickup, not processing or acknowledgement time; synchronize core
+clocks. If the producer misses the database write the consumer reconstructs it from the message.
+If recording the pickup fails, the tracked delivery is returned to RabbitMQ for retry.
+
 ## Assess a monthly sample
 
 Export `dataset=findings` for the month. Select MRs without first inspecting their outcome.
