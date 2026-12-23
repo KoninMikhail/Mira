@@ -26,6 +26,7 @@ import {
   DEFAULT_MAX_FINDINGS,
   type CommandDispatcher,
   type CoreLogger,
+  type RouteSelector,
 } from '../core/dispatch/index.ts';
 import type { Clock, CommandLedger, VcsReader } from '../core/ports/index.ts';
 import { isPresent } from '../shared/lib/guards/index.ts';
@@ -35,6 +36,7 @@ export interface WorkerBridge {
   ledger: CommandLedger;
   bus: RabbitCommandPublisher;
   results: RabbitResultSource;
+  selectRoute: RouteSelector;
   close(): Promise<void>;
 }
 
@@ -108,16 +110,17 @@ export async function openWorkerBridge(options: WorkerBridgeOptions): Promise<Wo
     queue: names.resultQueue,
   });
   const ledger = new PostgresCommandLedger({ pool: options.pool });
+  const selectRoute = createRouteSelector({
+    document,
+    defaultRoute: options.settings.defaultRoute,
+    defaultModel: options.settings.defaultModel,
+  });
   const dispatcher = createDispatcher({
     reader: options.reader,
     ledger,
     bus,
     clock: options.clock,
-    selectRoute: createRouteSelector({
-      document,
-      defaultRoute: options.settings.defaultRoute,
-      defaultModel: options.settings.defaultModel,
-    }),
+    selectRoute,
     httpUrlFor: (projectPath) => `${options.gitlabBaseUrl.replace(/\/+$/, '')}/${projectPath}.git`,
     deadlineMs: DEFAULT_DEADLINE_MS,
     maxFindings: DEFAULT_MAX_FINDINGS,
@@ -137,6 +140,7 @@ export async function openWorkerBridge(options: WorkerBridgeOptions): Promise<Wo
     ledger,
     bus,
     results,
+    selectRoute,
     close: () => closeBridge(options.logger, results, bus, connection),
   };
 }

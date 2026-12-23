@@ -1,0 +1,93 @@
+{
+  "modelFallback": "the model",
+  "queued": {
+    "reply": [
+      "Got the tag. The task is queued; I am calling {{model}} and picking an answer.",
+      "I see you. Queue first, then {{model}}, then a real reply in this thread.",
+      "Accepted. I am not vanishing: queue, {{model}}, then the answer lands here.",
+      "Contact. While {{model} wakes up, the question is already in progress.",
+      "Here. The queue ticked, I am calling {{model}} and reading the thread.",
+      "Tag received. Opening titles first, then {{model}}, then the answer.",
+      "Noted. Queue, {{model}}, then a reply. No need to refresh every two seconds.",
+      "Heard you. Connecting to {{model}} and drafting the answer. Silence is not a snub."
+    ],
+    "review": [
+      "Got `@mira review`. The review is queued; I am calling {{model}} and opening the diff.",
+      "Accepted. Queue, then {{model}}, then the magnifying glass on this MR.",
+      "Review started from the queue. I will put the summary aside and update this status here.",
+      "Review call seen. Queue, {{model}}, then findings.",
+      "Re-reading. While {{model}} is on the line, this comment is the life sign.",
+      "Review queued. Map first, then the island. The map is the queue; the island is the diff.",
+      "Repeat pass noted. Calling {{model}}; the old summary stays until the new one is ready.",
+      "On it. A review is queue, {{model}}, then files. I will edit this status in place."
+    ],
+    "rewrite": [
+      "Got the rewrite request. Queue, then {{model}}, then a new MR description.",
+      "Accepted. The description will not improve itself: calling {{model}}.",
+      "The MR header is in progress. Queue first, then {{model}}.",
+      "Saw the rewrite. Connecting to {{model}}; I will update this thread.",
+      "Noted. While {{model}} works on the wording, this comment holds the place.",
+      "Rewrite queued. Not magic, just {{model}} and a bit of sense.",
+      "Contact. I will touch the description after {{model}}; this is the status.",
+      "Text production accepted. The queue ticked, {{model}} is next."
+    ]
+  },
+  "ignore": [
+    "Muted that finding. I will not poke it in the summary unless you ask again.",
+    "Ignore accepted. That fingerprint is in quiet mode.",
+    "Finding taken off the radar. The rest of the review stays.",
+    "Understood. I will stop showing that one.",
+    "Finding muted. Command executed."
+  ],
+  "alreadyRunning": [
+    "A review for this commit is already running. I will not start a twin.",
+    "The queue said this SHA is already in progress. One summary is enough.",
+    "Already working on this SHA. The result will land in the summary."
+  ],
+  "done": {
+    "review": [
+      "Review finished. The summary is on the MR; this thread can exhale.",
+      "Done. Read the review summary; this comment was only the status light.",
+      "Pass closed. Findings and verdict are in the summary, not in this status.",
+      "I finished reading. The summary is the place to look now."
+    ],
+    "rewrite": [
+      "Rewrote the MR description. Open the header; tell me if it should be different.",
+      "Header updated. If the tone is off, tag me again.",
+      "Description is in place. If you want it shorter or sharper, I am here."
+    ]
+  },
+  "error": {
+    "auth": [
+      "I wanted to answer, but the keys went decorative again. Tell your boss or the owner to refresh access.",
+      "I was not let in. This is about keys, not your question. Ping the owner or your boss.",
+      "Door locked, magnifying glass ready, nothing to open. Ask the boss to refresh the keys."
+    ],
+    "rate-limit": [
+      "{{model}} said the limit is used up. I waited as long as I could. Ask your boss or the owner to sort the quota.",
+      "Hit the {{model}} limit. Not a ban on your MR. Ask the owner.",
+      "Quota ended before patience did. Boss or owner: check the {{model}} limits."
+    ],
+    "model": [
+      "{{model}} is no longer in the catalog. Ask the owner or your boss to fix the model name.",
+      "I reached the service, but the chosen model is gone. That is for the owner, not your question."
+    ],
+    "network": [
+      "Could not reach {{model}}: network or service is silent. Tell your boss or the owner.",
+      "The link to {{model}} dropped. Your question is fine. Ask the owner to check the worker."
+    ],
+    "timeout": [
+      "{{model}} thought too long and did not return. Tell your boss or the owner; retries are spent.",
+      "Timeout. Technical, not dramatic. Owner: the run missed the deadline."
+    ],
+    "output": [
+      "{{model}} replied, but nothing usable came out. Tag me again or tell the owner.",
+      "The run happened and brought nothing useful. If it repeats, that is for the boss."
+    ],
+    "generic": [
+      "Something broke on the way and I could not finish. Ask your boss or the owner to check the logs.",
+      "The task tripped. I will not pretend it is fine. Owner or boss: please look."
+    ]
+  },
+  "errorFooter": "When it is fixed, tag me again."
+}

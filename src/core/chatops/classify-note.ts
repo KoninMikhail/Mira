@@ -5,6 +5,7 @@
  */
 import type { MrDiscussion } from '../ports/index.ts';
 import { isMiraReply } from './is-mira-reply.ts';
+import { isMiraStatus } from './is-mira-status.ts';
 import { mentionsMira } from './mentions-mira.ts';
 import { miraThreadKind } from './mira-thread-kind.ts';
 import { parseChatOps } from './parse-chat-ops.ts';
@@ -39,7 +40,9 @@ export function classifyNote(input: ClassifyNoteInput): NoteIntent {
   if (input.action !== '' && input.action !== 'create')
     return { kind: 'skip', reason: 'update' };
 
-  if (isMiraReply(input.body))
+  const ownReply = isMiraReply(input.body);
+  const ownStatus = isMiraStatus(input.body);
+  if (ownReply || ownStatus)
     return { kind: 'skip', reason: 'own-reply' };
 
   if (isBotAuthor(input.author, input.botUsername))

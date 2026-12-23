@@ -6,6 +6,7 @@ import { classifyNote } from './classify-note.ts';
 import { SUMMARY_MARKER } from './constants.ts';
 import { findingMarker } from './finding-marker.ts';
 import { REPLY_MARKER } from './markers.ts';
+import { STATUS_MARKER } from './status-marker.ts';
 
 function findingThread(): MrDiscussion {
   return {
@@ -61,6 +62,15 @@ describe('classifyNote', () => {
     assert.deepEqual(
       classifyNote({
         body: `${REPLY_MARKER}\n\nОк, гляну.`,
+        system: false,
+        action: 'create',
+        author: 'dev',
+      }),
+      { kind: 'skip', reason: 'own-reply' },
+    );
+    assert.deepEqual(
+      classifyNote({
+        body: `${STATUS_MARKER}\n\nВ очереди.`,
         system: false,
         action: 'create',
         author: 'dev',

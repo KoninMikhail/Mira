@@ -2,11 +2,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { findingMarker } from '../chatops/index.ts';
+import { findingMarker, STATUS_MARKER } from '../chatops/index.ts';
 import type { AssistantDispatch } from '../dispatch/index.ts';
 import type { ReviewJob } from '../domain/index.ts';
 import { defaultProjectPolicy } from '../policy/index.ts';
-import { FakeIgnoreStore, FakeVcsWriter } from '../ports/fakes/index.ts';
+import { FakeIgnoreStore, FakeTranslator, FakeVcsWriter } from '../ports/fakes/index.ts';
 import type { MrDiscussion } from '../ports/index.ts';
 import type { HandleMrNoteDeps, IncomingMrNote } from './handle-note.ts';
 import { DESCRIPTION_UPDATED_REPLY, handleMrNote } from './handle-note.ts';
@@ -14,6 +14,18 @@ import { DESCRIPTION_UPDATED_REPLY as exportedReply } from './index.ts';
 import { threadMessages } from './thread-messages.ts';
 
 const NOW = new Date('2026-06-21T12:00:00.000Z');
+
+function translator(): FakeTranslator {
+  return new FakeTranslator()
+    .setText('ru', 'chatops', 'modelFallback', 'модельке')
+    .setText('ru', 'chatops', 'errorFooter', 'Тегни снова.')
+    .setList('ru', 'chatops', 'queued.reply', ['Зову {{model}}.'])
+    .setList('ru', 'chatops', 'queued.review', ['Ревью через {{model}}.'])
+    .setList('ru', 'chatops', 'queued.rewrite', ['Описание через {{model}}.'])
+    .setList('ru', 'chatops', 'ignore', ['Спрятала замечание.'])
+    .setList('ru', 'chatops', 'alreadyRunning', ['Уже крутится.'])
+    .setList('ru', 'chatops', 'error.generic', ['Сломалось.']);
+}
 
 function baseNote(overrides: Partial<IncomingMrNote> = {}): IncomingMrNote {
   const note: IncomingMrNote = {
@@ -53,6 +65,9 @@ function makeDeps(
     ignoreStore: new FakeIgnoreStore(),
     writer,
     resolvePolicy: () => defaultProjectPolicy,
+    resolveModel: () => 'claude-sonnet-4-5',
+    translator: translator(),
+    publishReplies: true,
     logger: { info: record('info'), warn: record('warn'), error: record('error') },
     now: () => NOW,
     botUsername: 'mira',
@@ -72,13 +87,19 @@ describe('handleMrNote', () => {
     await handleMrNote(baseNote({ body: '@mira review' }), deps);
     assert.equal(deps.jobs.length, 1);
     assert.equal(deps.jobs[0]?.trigger, 'chatops');
+    assert.equal(deps.jobs[0]?.ackNoteId, 1);
     assert.equal(deps.calls.length, 0);
+    const notes = await deps.writer.listNotes('group/app', 7);
+    assert.equal(notes[0]?.body.includes(STATUS_MARKER), true);
+    assert.match(notes[0]?.body ?? '', /Claude/);
 
     const ignoreDeps = makeDeps();
     await handleMrNote(baseNote({ body: '@mira ignore deadbeef' }), ignoreDeps);
     const muted = await ignoreDeps.ignoreStore.ignored('group/app', 7);
     assert.equal(muted.has('deadbeef'), true);
     assert.equal(ignoreDeps.calls.length, 0);
+    const ignoreNotes = await ignoreDeps.writer.listNotes('group/app', 7);
+    assert.match(ignoreNotes[0]?.body ?? '', /Спрятала замечание/);
   });
 
   it('enqueues a Russian review alias without chatting', async () => {
@@ -89,7 +110,7 @@ describe('handleMrNote', () => {
     assert.equal(deps.calls.length, 0);
   });
 
-  it('dispatches a reply in a Mira finding thread without posting', async () => {
+  it('posts a status note then dispatch a reply in a Mira finding thread', async () => {
     const writer = new FakeVcsWriter();
     const fp = 'ab'.repeat(32);
     const discussion: MrDiscussion = {
@@ -107,19 +128,29 @@ describe('handleMrNote', () => {
     };
     writer.seedDiscussion('group/app', 7, discussion);
     const deps = makeDeps({ writer });
+    const thread = threadMessages(discussion, 'mira');
     await handleMrNote(baseNote({ body: 'это точно баг?', discussionId: 'd1' }), deps);
 
     assert.equal(deps.calls.length, 1);
     assert.equal(deps.calls[0]?.channel, 'thread');
-    assert.deepEqual(deps.calls[0]?.thread, threadMessages(discussion, 'mira'));
+    assert.deepEqual(deps.calls[0]?.thread, thread);
     assert.equal(deps.calls[0]?.discussionId, 'd1');
+    assert.equal(deps.calls[0]?.ackNoteId, 2);
     assert.equal(deps.calls[0]?.policy, defaultProjectPolicy);
     const stored = await writer.getDiscussion('group/app', 7, 'd1');
-    assert.equal(stored.notes.length, 1);
+    assert.equal(stored.notes.length, 2);
+    assert.equal(stored.notes[1]?.body.includes(STATUS_MARKER), true);
   });
 
-  it('dispatches a root @mira mention without posting', async () => {
-    const deps = makeDeps();
+  it('posts a status note then dispatch a root @mira mention', async () => {
+    const writer = new FakeVcsWriter();
+    writer.seedDiscussion('group/app', 7, {
+      id: 'root-1',
+      resolved: false,
+      individualNote: true,
+      notes: [],
+    });
+    const deps = makeDeps({ writer });
     await handleMrNote(
       baseNote({ body: '@mira зачем этот helper?', discussionId: 'root-1' }),
       deps,
@@ -129,7 +160,9 @@ describe('handleMrNote', () => {
     assert.equal(deps.calls[0]?.channel, 'root');
     assert.deepEqual(deps.calls[0]?.thread, []);
     assert.equal(deps.calls[0]?.discussionId, 'root-1');
-    assert.equal((await deps.writer.listNotes('group/app', 7)).length, 0);
+    const stored = await writer.getDiscussion('group/app', 7, 'root-1');
+    assert.equal(stored.notes.length, 1);
+    assert.equal(stored.notes[0]?.body.includes('<!-- mira:status -->'), true);
   });
 
   it('dispatches a rewrite without patching the description', async () => {
@@ -157,7 +190,7 @@ describe('handleMrNote', () => {
     assert.equal(deps.calls[0]?.channel, 'rewrite-description');
     assert.deepEqual(writer.mrDescriptions, []);
     const discussion = await writer.getDiscussion('group/app', 7, 'root-1');
-    assert.equal(discussion.notes.length, 1);
+    assert.equal(discussion.notes.length, 2);
   });
 
   it('skips the bot note', async () => {
@@ -197,6 +230,8 @@ describe('handleMrNote', () => {
     assert.equal(failed.length, 1);
     assert.equal(failed[0]?.fields['error'], 'boom');
     assert.equal(failed[0]?.fields['channel'], 'root');
+    const notes = await deps.writer.listNotes('group/app', 7);
+    assert.match(notes[0]?.body ?? '', /Сломалось/);
   });
 
   it('exports the description-updated reply', () => {

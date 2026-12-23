@@ -37,6 +37,7 @@ export class FakeVcsWriter implements VcsWriter {
     const list = this.notes.get(this.mrKey(projectId, mrIid)) ?? [];
     list.push(note);
     this.notes.set(this.mrKey(projectId, mrIid), list);
+    this.rememberNoteId(note.id);
   }
 
   /** Seed an existing discussion for idempotency tests. */
@@ -44,6 +45,12 @@ export class FakeVcsWriter implements VcsWriter {
     const list = this.discussions.get(this.mrKey(projectId, mrIid)) ?? [];
     list.push(discussion);
     this.discussions.set(this.mrKey(projectId, mrIid), list);
+    for (const note of discussion.notes) this.rememberNoteId(note.id);
+  }
+
+  private rememberNoteId(id: number): void {
+    if (id >= this.nextNoteId)
+      this.nextNoteId = id + 1;
   }
 
   listNotes(projectId: string, mrIid: number): Promise<MrNote[]> {

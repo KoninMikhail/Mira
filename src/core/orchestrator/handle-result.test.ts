@@ -352,12 +352,9 @@ void test('a dry-run reply logs the body and does not post', async () => {
 
 void test('a permanent reply failure is logged and not posted', async () => {
   const failure: WorkerFailure = { class: 'permanent', code: 'auth', message: '401' };
-  const { harness, disposition } = await handleSeeded(
-    replyCmd,
-    { noteId: 8, discussionId: 'd1' },
-    fail(replyCmd, failure),
-  );
-  assert.equal(disposition, 'failed-logged');
+  const harness = resultHarness({ publishReplies: false });
+  await seed(harness, replyCmd, { noteId: 8, discussionId: 'd1' });
+  assert.equal(await harness.handler.handle(fail(replyCmd, failure)), 'failed-logged');
   const discussion = await harness.writer.getDiscussion('group/app', 42, 'd1');
   assert.deepEqual(discussion.notes, []);
   assert.deepEqual(logged(harness.logger.entries, 'error', 'assistant.failed'), [
@@ -367,6 +364,39 @@ void test('a permanent reply failure is logged and not posted', async () => {
       fields: { command_id: 'reply1', kind: 'reply', code: 'auth', message: '401' },
     },
   ]);
+});
+
+void test('a live reply failure edits the status note', async () => {
+  const failure: WorkerFailure = { class: 'permanent', code: 'rate-limit', message: '429' };
+  const harness = resultHarness();
+  const ack = await harness.writer.addDiscussionNote(
+    'group/app',
+    42,
+    'd1',
+    '<!-- mira:status -->\n\nqueued',
+  );
+  await seed(harness, replyCmd, { noteId: 8, discussionId: 'd1', ackNoteId: ack.id });
+  assert.equal(await harness.handler.handle(fail(replyCmd, failure)), 'failed-published');
+  const discussion = await harness.writer.getDiscussion('group/app', 42, 'd1');
+  assert.equal(discussion.notes.length, 1);
+  assert.match(discussion.notes[0]?.body ?? '', /Failed \(rate-limit\)/);
+});
+
+void test('a live reply replaces the status note', async () => {
+  const harness = resultHarness();
+  const ack = await harness.writer.addDiscussionNote(
+    'group/app',
+    42,
+    'd1',
+    '<!-- mira:status -->\n\nqueued',
+  );
+  await seed(harness, replyCmd, { noteId: 8, discussionId: 'd1', ackNoteId: ack.id });
+  assert.equal(await harness.handler.handle(ok(replyCmd, { body: 'Because.' })), 'published');
+  const discussion = await harness.writer.getDiscussion('group/app', 42, 'd1');
+  assert.deepEqual(
+    discussion.notes.map((note) => note.body),
+    [`${REPLY_MARKER}\n\nBecause.`],
+  );
 });
 
 void test('a reply is published even when the review head moved', async () => {

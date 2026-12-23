@@ -59,3 +59,10 @@ void test('unavailable catalogs do not name cursor or xray', () => {
   assert.doesNotMatch(joined, /cursor/i);
   assert.doesNotMatch(joined, /xray/i);
 });
+
+void test('chatops catalogs load queued and error pools', () => {
+  const translator = new I18nTranslator();
+  assert.ok(translator.list('ru', 'chatops', 'queued.reply').length >= 4);
+  assert.ok(translator.list('ru', 'chatops', 'error.rate-limit').length >= 2);
+  assert.match(translator.list('en', 'chatops', 'queued.review')[0] ?? '', /review/i);
+});

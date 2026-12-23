@@ -5,7 +5,7 @@ import { readLocaleFile } from './read-locale-file.ts';
 
 type Bundle = Record<string, unknown>;
 
-const NAMESPACES = ['publisher', 'presence', 'unavailable'] as const;
+const NAMESPACES = ['publisher', 'presence', 'unavailable', 'chatops'] as const;
 
 let ready = false;
 
