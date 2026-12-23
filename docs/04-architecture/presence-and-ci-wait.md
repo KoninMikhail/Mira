@@ -16,6 +16,12 @@ for required jobs. Mira edits the same WAIT note with progress and a `@mira revi
 shortcut. Manual and ChatOps runs read available CI evidence, including failure
 logs, without waiting or adding a CI suffix to their review key.
 
+`@mira review` targets the open MR, not the SHA from the note webhook. If the
+head changed in the queue, Mira reads CI again for the current head. Another
+push during preparation or a mismatch at dispatch retries the same request
+within the original 30-minute diff-ref deadline. Once dispatched, the review
+is pinned to its SHA: results for a superseded head are not published.
+
 Postgres `mr_ci_watch` holds the original job and enqueue time. Pipeline events
 and MR updates wake a watch, never directly enqueue a review. For branch pipelines
 without an MR IID the match is by project and SHA. The orchestrator checks due rows

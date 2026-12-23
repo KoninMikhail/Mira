@@ -145,7 +145,7 @@ void test('resolution follows the new head with push disabled, then waits for re
   assert.equal(calls.filter((call) => call === 'dispatch').length, 1);
 });
 
-void test('a push wakes an existing conflict wait, but an explicit review takes over', async () => {
+void test('queued @mira review takes over the conflict wait on the latest head', async () => {
   const { deps, ciReader, calls, harness } = setup(true);
   harness.translator.setText('ru', 'publisher', 'readiness.start', 'starting');
   const run = createQueuedReview(deps);
@@ -154,9 +154,10 @@ void test('a push wakes an existing conflict wait, but an explicit review takes 
   await run({ ...target, trigger: 'open' });
   ciReader.snapshot.headSha = 'another';
   await run({ ...target, trigger: 'push', headSha: 'another' });
-  await run({ ...target, trigger: 'chatops' });
   assert.deepEqual(calls, [`conflict:${job.headSha}`, 'wake']);
-  await run({ ...target, trigger: 'chatops', headSha: 'another' });
+  ciReader.snapshot.pipelineStatus = 'running';
+  await run({ ...target, trigger: 'chatops' });
+  assert.equal(ciReader.requested.at(-1)?.sha, 'another');
   assert.deepEqual(calls, [
     `conflict:${job.headSha}`,
     'wake',
@@ -165,6 +166,18 @@ void test('a push wakes an existing conflict wait, but an explicit review takes 
     'starting',
     'dispatch',
   ]);
+});
+
+void test('an automatic push wakes a pending ChatOps retry without replacing it', async () => {
+  const { deps, ciReader, calls, scheduled } = setup(true);
+  const enqueuedAt = deps.clock.now().toISOString();
+  const request = { ...job, trigger: 'chatops' as const, enqueuedAt, ackNoteId: 42 };
+  scheduled.push({ kind: 'wait', job: request });
+  ciReader.snapshot.headSha = 'new';
+  ciReader.snapshot.pipelineStatus = 'running';
+  await createQueuedReview(deps)({ ...job, trigger: 'push', enqueuedAt, headSha: 'new' });
+  assert.deepEqual(calls, ['wake']);
+  assert.deepEqual(scheduled, [{ kind: 'wait', job: request }]);
 });
 
 void test('a long conflict on the same head does not consume the CI wait budget', async () => {

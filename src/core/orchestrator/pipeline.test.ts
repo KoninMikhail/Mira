@@ -206,6 +206,111 @@ void test('pipeline: @mira review re-runs an already seen SHA', async () => {
   assert.equal(publisher.published[0]?.freshSummary, true);
 });
 
+void test('pipeline: queued @mira review follows the MR and loads CI for the new head', async () => {
+  const ciReader = new FakeVcsCiReader();
+  ciReader.snapshot = {
+    state: 'opened',
+    headSha: 'sha-b',
+    description: '',
+    jobs: [],
+    pipelineStatus: 'success',
+  };
+  const { dispatch, calls } = recordingDispatch();
+  const { handle } = openPipeline({ dispatch, ciReader });
+  const request = { ...job, trigger: 'chatops' as const, ackNoteId: 7, discussionId: 'thread' };
+  await handle(request);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0]?.job, { ...request, headSha: 'sha-b' });
+  assert.deepEqual(calls[0]?.reviewKey, { ...key('review.v1'), headSha: 'sha-b' });
+  assert.equal(ciReader.requested.at(-1)?.sha, 'sha-b');
+  assert.equal(calls[0]?.ci?.status, 'green');
+});
+
+void test('pipeline: a push during ChatOps dispatch retries with fresh CI and the same request', async () => {
+  const ciReader = new FakeVcsCiReader();
+  ciReader.snapshot = {
+    state: 'opened',
+    headSha: job.headSha,
+    description: '',
+    jobs: [],
+    pipelineStatus: 'success',
+  };
+  const waiting: ReviewJob[] = [];
+  const calls: ReviewDispatchInput[] = [];
+  const { handle } = openPipeline({
+    ciReader,
+    dispatch: async (input) => {
+      calls.push(input);
+      if (calls.length === 1) {
+        ciReader.snapshot.headSha = 'sha-b';
+        ciReader.snapshot.pipelineStatus = 'running';
+        return 'stale-head';
+      }
+      return 'dispatched';
+    },
+    onWaiting: (retry) => waiting.push(retry),
+  });
+  const request = { ...job, trigger: 'chatops' as const, ackNoteId: 7 };
+  await handle(request);
+  const retry = waiting.shift();
+  assert.ok(retry);
+  await handle(retry);
+  assert.deepEqual(
+    calls.map(({ job: target }) => target),
+    [request, { ...request, headSha: 'sha-b' }],
+  );
+  assert.equal(calls[0]?.ci?.status, 'green');
+  assert.equal(calls[1]?.ci, undefined);
+  assert.deepEqual(waiting, []);
+});
+
+void test('pipeline: rapid pushes defer ChatOps without resetting the dispatch deadline', async () => {
+  const ciReader = new FakeVcsCiReader();
+  ciReader.getPresenceSnapshot = async (_project, _iid, sha) => ({
+    state: 'opened',
+    headSha: `${sha}+`,
+    description: '',
+    jobs: [],
+  });
+  const clock = new FakeClock(new Date(job.enqueuedAt));
+  const waiting: ReviewJob[] = [];
+  const { dispatch, calls } = recordingDispatch();
+  const { handle } = openPipeline({
+    dispatch,
+    ciReader,
+    clock,
+    diffRefsWaitMs: 60_000,
+    onWaiting: (retry) => waiting.push(retry),
+  });
+  const request = { ...job, trigger: 'chatops' as const, ackNoteId: 7 };
+  clock.advance(30_000);
+  await handle(request);
+  const retry = waiting.shift();
+  assert.ok(retry);
+  assert.deepEqual(retry, { ...request, headSha: 'sha-a++' });
+  clock.advance(30_001);
+  await handle(retry);
+  assert.deepEqual(waiting, []);
+  assert.deepEqual(calls, []);
+});
+
+void test('pipeline: a closed or merged MR never retargets @mira review', async () => {
+  const ciReader = new FakeVcsCiReader();
+  const { dispatch, calls } = recordingDispatch();
+  const waiting: ReviewJob[] = [];
+  const { handle } = openPipeline({
+    dispatch,
+    ciReader,
+    onWaiting: (retry) => waiting.push(retry),
+  });
+  for (const state of ['closed', 'merged']) {
+    ciReader.snapshot = { state, headSha: 'sha-b', description: '', jobs: [] };
+    await handle({ ...job, trigger: 'chatops' });
+  }
+  assert.deepEqual(calls, []);
+  assert.deepEqual(waiting, []);
+});
+
 void test('pipeline: waits on required CI without dispatching or recording', async () => {
   const store = new InMemoryStateStore();
   const publisher = new CapturingPublisher();

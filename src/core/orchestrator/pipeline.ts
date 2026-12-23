@@ -110,7 +110,15 @@ export function createReviewPipeline(deps: ReviewPipelineDeps): (job: ReviewJob)
       head_sha: job.headSha,
     };
 
-    const presence = await classifyPresence(deps, job, logFields);
+    let presence = await classifyPresence(deps, job, logFields);
+    if (job.trigger === 'chatops' && presence.newHead) {
+      // The command targets the MR. A moved-head snapshot has no CI evidence.
+      job.headSha = presence.newHead;
+      logFields.head_sha = job.headSha;
+      presence = await classifyPresence(deps, job, logFields);
+      if (presence.newHead)
+        return waitForDispatch(deps, { ...job, headSha: presence.newHead }, policy, logFields);
+    }
     if (presence.stale) {
       // A fixup before the first review must not strand the WAIT comment.
       const follow = (job.conflictSha || !policy.reviewOn.push) && !isExplicitReview(job.trigger);
@@ -186,21 +194,8 @@ export function createReviewPipeline(deps: ReviewPipelineDeps): (job: ReviewJob)
 
     const ci = await loadCiEvidence(deps, job, presence);
     const outcome = await deps.dispatch({ job, policy, reviewKey, ci });
-    if (outcome === 'not-ready') {
-      const parsed = Date.parse(job.enqueuedAt);
-      const ageMs = Number.isFinite(parsed)
-        ? deps.clock.now().getTime() - parsed
-        : 0;
-      const limitMs = deps.diffRefsWaitMs ?? DIFF_REFS_WAIT_MS;
-      if (ageMs < limitMs) {
-        deps.logger.info('review.dispatch.waiting', logFields);
-        await deps.onWaiting?.(job);
-        return;
-      }
-      deps.logger.warn('review.dispatch.gave_up', { ...logFields, waited_ms: ageMs });
-      await failChatStatus(deps, job, policy, 'timeout');
-      return;
-    }
+    if (outcome === 'not-ready' || (outcome === 'stale-head' && job.trigger === 'chatops'))
+      return waitForDispatch(deps, job, policy, logFields);
     if (outcome === 'bus-unavailable') {
       deps.logger.warn('review.dispatch_bus_failed', logFields);
       await failChatStatus(deps, job, policy, 'network');
@@ -216,6 +211,26 @@ export function createReviewPipeline(deps: ReviewPipelineDeps): (job: ReviewJob)
       outcome,
     });
   };
+}
+
+async function waitForDispatch(
+  deps: ReviewPipelineDeps,
+  job: ReviewJob,
+  policy: ProjectPolicy,
+  logFields: LogFields,
+): Promise<void> {
+  const parsed = Date.parse(job.enqueuedAt);
+  const ageMs = Number.isFinite(parsed)
+    ? deps.clock.now().getTime() - parsed
+    : 0;
+  const limitMs = deps.diffRefsWaitMs ?? DIFF_REFS_WAIT_MS;
+  if (ageMs < limitMs) {
+    deps.logger.info('review.dispatch.waiting', logFields);
+    await deps.onWaiting?.(job);
+    return;
+  }
+  deps.logger.warn('review.dispatch.gave_up', { ...logFields, waited_ms: ageMs });
+  await failChatStatus(deps, job, policy, 'timeout');
 }
 
 async function failChatStatus(
@@ -296,7 +311,9 @@ async function classifyPresence(
         description: '',
         jobs: [],
         stale: true,
-        ...((!snapshot.draft || job.conflictSha) && { newHead: snapshot.headSha }),
+        ...((!snapshot.draft || job.conflictSha || job.trigger === 'chatops') && {
+          newHead: snapshot.headSha,
+        }),
       };
     if (snapshot.ciUnavailable)
       return {

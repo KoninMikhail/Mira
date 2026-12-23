@@ -19,10 +19,13 @@ export function createQueuedReview(deps: ReviewPipelineDeps & { watches: CiWatch
     if (isExplicitReview(job.trigger)) {
       const manual = createReviewPipeline({
         ...pipeline,
-        // A delayed command for a stale head must not discard an active wait.
-        onExplicitReady: () => deps.watches.cancelWait(wait?.conflictSha
-          ? wait
-          : job),
+        // The pending wait can still point at the head before the last push.
+        onExplicitReady: () =>
+          deps.watches.cancelWait(
+            wait && (job.trigger === 'chatops' || wait.conflictSha)
+              ? wait
+              : job,
+          ),
       });
       await manual(wait?.conflictSha
         ? { ...job, conflictSha: wait.conflictSha }
@@ -32,7 +35,7 @@ export function createQueuedReview(deps: ReviewPipelineDeps & { watches: CiWatch
     const reviewed = active.some(
       (item) => item.kind === 'review' && item.job.headSha === job.headSha,
     );
-    if (reviewed || wait?.conflictSha) {
+    if (reviewed || wait?.conflictSha || wait?.trigger === 'chatops') {
       await deps.watches.wake(job.projectId, job.mrIid, job.headSha);
       return;
     }
