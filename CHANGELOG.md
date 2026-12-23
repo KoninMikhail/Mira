@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.0](https://github.com/KoninMikhail/Mira/compare/v0.1.1...v0.2.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **deploy:** operators who pinned MIRA_WORKER_IMAGE to .../worker:<version> or .../worker-<cli>:<version> must switch to .../worker-api:<version> or .../worker-cli-<cli>:<version>. Old images stay in GHCR for older versions.
+
+### Features
+
+* **deploy:** name the API worker image worker-api and CLI images worker-cli-* ([1274373](https://github.com/KoninMikhail/Mira/commit/1274373ce063ee0554fc4b444e7dc4f1b0a52587))
+
 ## [0.1.1](https://github.com/KoninMikhail/Mira/compare/v0.1.0...v0.1.1) (2026-12-23)
 
 
