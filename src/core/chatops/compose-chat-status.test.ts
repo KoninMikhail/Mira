@@ -10,7 +10,9 @@ function translator(): FakeTranslator {
     .setText('ru', 'chatops', 'modelFallback', 'модельке')
     .setText('ru', 'chatops', 'errorFooter', 'footer')
     .setList('ru', 'chatops', 'queued.reply', ['Зову {{model}}.'])
-    .setList('ru', 'chatops', 'error.rate-limit', ['Лимит {{model}}.']);
+    .setList('ru', 'chatops', 'error.rate-limit', ['Лимит {{model}}.'])
+    .setList('ru', 'chatops', 'unknown', ['Не знаю такой.', 'Вторая шутка.'])
+    .setText('ru', 'chatops', 'unknownHint', 'Список: help.');
 }
 
 void test('composeChatStatus names Claude from the slug', () => {
@@ -31,6 +33,11 @@ void test('composeChatStatus falls back when the family is unknown', () => {
     () => 0,
   );
   assert.equal(text, 'Зову модельке.');
+});
+
+void test('composeChatStatus answers unknown text with a joke and the help hint', () => {
+  const text = composeChatStatus(translator(), { kind: 'unknown' }, 'ru', () => 0.99);
+  assert.equal(text, 'Вторая шутка.\n\nСписок: help.');
 });
 
 void test('composeChatStatus appends the error footer', () => {

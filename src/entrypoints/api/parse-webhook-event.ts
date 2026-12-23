@@ -16,10 +16,32 @@ export function parseWebhookEvent(
   if (eventHeader === 'Merge Request Hook' && root['object_kind'] === 'merge_request')
     return parseMrHook(root);
 
+  if (eventHeader === 'Pipeline Hook' && root['object_kind'] === 'pipeline')
+    return parsePipelineHook(root);
+
   if (eventHeader === 'Note Hook' && root['object_kind'] === 'note')
     return parseNoteHook(root);
 
   return undefined;
+}
+
+function parsePipelineHook(root: Record<string, unknown>): WebhookEvent | undefined {
+  const project = asRecord(root['project']);
+  const attrs = asRecord(root['object_attributes']);
+  const projectId = project && projectIdOf(project);
+  const headSha = attrs?.['sha'];
+  const mrIid = asRecord(root['merge_request'])?.['iid'];
+  if (!projectId || typeof attrs?.['status'] !== 'string')
+    return undefined;
+  if (typeof headSha !== 'string' || !headSha)
+    return undefined;
+  if (mrIid === undefined)
+    return { kind: 'pipeline', projectId, headSha };
+  if (typeof mrIid !== 'number' || !Number.isSafeInteger(mrIid))
+    return undefined;
+  if (mrIid < 1)
+    return undefined;
+  return { kind: 'pipeline', projectId, headSha, mrIid };
 }
 
 function parseMrHook(root: Record<string, unknown>): MrWebhookEvent | undefined {

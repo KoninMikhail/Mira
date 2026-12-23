@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { sampleReplyCommand } from '../../../contracts/worker/fixtures.ts';
+import { sampleReplyCommand, sampleRoutedReply } from '../../../contracts/worker/fixtures.ts';
 import type { CiContext, ReplyCommand } from '../../../contracts/worker/index.ts';
 import { isPresent } from '../../../shared/lib/guards/index.ts';
 import { HandlerFailure, type HandlerContext } from '../../runtime/index.ts';
@@ -19,6 +19,47 @@ import { createReplyHandler } from './handle-reply.ts';
 const TEMPLATE = 'K={{chat.kind}} U={{chat.user_message}} T={{chat.thread}}';
 const DIFF = 'DIFF';
 const RULES = 'RULES';
+
+void test('classification sees only the conversation and project examples, not model tools or diff', async () => {
+  const decision = { intent: 'ignore', mode: 'ask' };
+  const { ctx, llm } = harness({ steps: [JSON.stringify(decision)] });
+  const result = await createReplyHandler().handle({
+    ...ctx,
+    command: sampleRoutedReply(),
+    harness: testHarnessPack({ files: { 'prompts/intent.md': 'classify' } }),
+  });
+  assert.deepEqual(result.output.decision, decision);
+  assert.equal(llm.tasks.length, 1);
+  assert.equal(llm.tasks[0]?.tools, undefined);
+  assert.equal(llm.tasks[0]?.workspaceDir, undefined);
+  assert.match(userContent(llm), /check the fix/);
+  assert.doesNotMatch(userContent(llm), /DIFF|RULES/);
+});
+
+void test('unknown tools, prose and supplied arguments fall back to chat without authority', async () => {
+  for (const answer of [
+    'merge',
+    '{"intent":"approve","mode":"run"}',
+    '{"intent":"ignore","mode":"run","fingerprint":"bad"}',
+    '{"intent":"check_fix","mode":"run"}',
+  ]) {
+    const { ctx, llm } = harness({ steps: [answer, 'Normal answer'] });
+    const result = await createReplyHandler().handle({
+      ...ctx,
+      command: sampleRoutedReply(),
+      harness: testHarnessPack({ files: { 'prompts/intent.md': 'classify' } }),
+    });
+    assert.equal(result.output.body, 'Normal answer');
+    assert.equal(
+      result.output.decision?.intent,
+      answer.includes('check_fix')
+        ? 'check_fix'
+        : undefined,
+    );
+    assert.equal(llm.tasks.length, 2);
+    assert.match(llm.tasks[1]?.messages[1]?.content ?? '', /DIFF/);
+  }
+});
 
 function harness(
   options: { steps?: FakeLlmStep[]; channel?: 'thread' | 'root'; ci?: CiContext } = {},

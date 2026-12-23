@@ -103,6 +103,13 @@ export class SqliteStateStore implements StateStore, IgnoreStore {
     return Promise.resolve();
   }
 
+  unignore(projectId: string, mrIid: number, fingerprint: string): Promise<void> {
+    this.db
+      .prepare(`DELETE FROM MR_IGNORE WHERE project_id = ? AND mr_iid = ? AND fingerprint = ?`)
+      .run(projectId, mrIid, fingerprint);
+    return Promise.resolve();
+  }
+
   ignored(projectId: string, mrIid: number): Promise<Set<string>> {
     const rows = this.db
       .prepare(`SELECT fingerprint FROM MR_IGNORE WHERE project_id = ? AND mr_iid = ?`)

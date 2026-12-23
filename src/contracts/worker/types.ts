@@ -1,3 +1,4 @@
+import type { IntentDecision, IntentRouting } from './chat-intents.ts';
 import type { WorkerSchemaVersion } from './constants.ts';
 
 export type WorkerKind = 'review' | 'describe' | 'reply';
@@ -156,6 +157,7 @@ export interface DescribePayload {
 }
 
 export interface ReplyPayload {
+  routing?: IntentRouting;
   channel: 'thread' | 'root';
   discussionId?: string;
   question: ThreadMessage;
@@ -242,6 +244,7 @@ export interface DescribeOutput {
 
 export interface ReplyOutput {
   body: string;
+  decision?: IntentDecision;
 }
 
 export interface OutputByKind {

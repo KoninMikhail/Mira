@@ -1,5 +1,6 @@
 import { isPresent } from '../../shared/lib/guards/index.ts';
 import { asRecord } from './as-record.ts';
+import { CHAT_CONTEXTS, CHAT_INTENTS } from './chat-intents.ts';
 import { checkHeader } from './check-header.ts';
 import { ROUTE_NAME_PATTERN, WORKER_SCHEMA_VERSION } from './constants.ts';
 import { ContractError } from './contract-error.ts';
@@ -201,6 +202,22 @@ function readReplyPayload(record: Record<string, unknown>): PayloadByKind['reply
   const ci = readOptionalCi(payload, 'payload.ci');
   if (isPresent(ci))
     reply.ci = ci;
+  if (payload['routing'] !== undefined) {
+    const routing = asRecord(payload['routing'], 'payload.routing');
+    const examples = reqArray(routing, 'examples', 'payload.routing', (entry, path) => {
+      const item = asRecord(entry, path);
+      const phrase = reqString(item, 'phrase', path);
+      if (phrase.length > 120)
+        throw new ContractError('malformed', 'intent example is too long', path);
+      return { phrase, intent: reqEnum(item, 'intent', path, CHAT_INTENTS) };
+    });
+    if (examples.length > 8)
+      throw new ContractError('malformed', 'too many intent examples', 'payload.routing.examples');
+    reply.routing = {
+      context: reqEnum(routing, 'context', 'payload.routing', CHAT_CONTEXTS),
+      examples,
+    };
+  }
   return reply;
 }
 

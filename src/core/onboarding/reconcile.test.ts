@@ -65,6 +65,7 @@ function miraHook(id: number): ProjectHook {
     url: URL_,
     mergeRequestsEvents: true,
     noteEvents: true,
+    pipelineEvents: true,
     pushEvents: false,
     enableSslVerification: true,
   };

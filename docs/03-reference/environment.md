@@ -26,6 +26,9 @@ Core roles do not read `LLM_*`. The worker reads `WORKER_*` (see Worker below).
 | `MAX_CONCURRENCY` | Parallel worker jobs | `1` (invalid / ≤0 → `1`) | `main.ts` → `concurrency()` |
 | `HEALTH_PORT` | HTTP port for `/healthz` and `/admin/secrets` | `8080` (invalid / ≤0 → `8080`) | `main.ts` → `healthPort()` |
 | `MIRA_ADMIN_TOKEN` | Bearer / `X-Mira-Admin-Token` for `/admin/secrets` | empty → loopback only | `main.ts` → `runApiServer` |
+| `MIRA_ANALYTICS_PROJECTS` | Comma-separated exact GitLab project paths for [pilot analytics](./pilot-analytics.md) | empty → off | both core roles |
+| `MIRA_ANALYTICS_TOKEN` | Read-only aggregate export key; requires project list and signed-by-secret webhooks | unset → off | both core roles |
+| `MIRA_ANALYTICS_PEOPLE_TOKEN` | Optional separate read key including individual MR updates | unset → no named export | both core roles |
 | `MIRA_ENV_FILE` | dotenv file: startup + persist after PUT | `.env` (empty string = off) | `main.ts` → `envFilePath()` |
 | `GITLAB_WEBHOOK_SECRET` | Shared secret checked against the `X-Gitlab-Token` header. Required when `MIRA_AUTO_WEBHOOK` is on. | empty | `src/config/index.ts` → `loadConfig()` |
 | `MIRA_AUTO_WEBHOOK` | Enable auto-webhook reconcile in the `api` role. `true`/`1`/`on` enable; `false`/`0`/`off`/empty disable; other values fail startup | off | `main.ts` → `readAutoWebhookSettings()` |

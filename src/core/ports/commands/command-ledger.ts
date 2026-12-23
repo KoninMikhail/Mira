@@ -35,4 +35,6 @@ export interface CommandLedger {
   ): Promise<CommandRecord[]>;
   /** Rows in 'dispatched' whose deadlineAt + graceMs < now, max `limit`. Read-only. */
   overdue(now: Date, graceMs: number, limit: number): Promise<CommandRecord[]>;
+  /** Rows of one MR in 'dispatched' or 'retry-wait', oldest first, max `limit`. Read-only. */
+  listActive(projectId: string, mrIid: number, limit: number): Promise<CommandRecord[]>;
 }

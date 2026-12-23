@@ -237,5 +237,17 @@ export function runCommandLedgerContract(
       first.command.model = 'x';
       assert.equal((await ledger.get(command.commandId))?.command.model, 'gpt-test');
     });
+
+    test('row 17: listActive returns in-flight rows of one MR only', async () => {
+      const { ledger, command } = await inserted(17);
+      const done = reviewCommand(17, 'r2');
+      assert.equal(await ledger.insert(done, meta, at(1)), 'inserted');
+      assert.equal(await ledger.finish(done.commandId, 1, 'succeeded', undefined, at(2)), true);
+
+      assert.deepEqual(inThisRun(await ledger.listActive('group/app', 42, 100)), [
+        dispatchedRecord(command, t0),
+      ]);
+      assert.deepEqual(inThisRun(await ledger.listActive('group/app', 43, 100)), []);
+    });
   });
 }

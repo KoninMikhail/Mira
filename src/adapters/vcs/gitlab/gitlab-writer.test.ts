@@ -112,6 +112,15 @@ void test('updateNote PUTs to the right URL and body', async () => {
   assert.deepEqual(JSON.parse(calls[0]?.body ?? ''), { body: 'Updated text' });
 });
 
+void test('deleteNote deletes a single MR note and accepts 204', async () => {
+  const { fetch, calls } = makeRecorder(() => new Response(null, { status: 204 }));
+  const writer = GitLabWriter.fromConfig({ baseUrl: BASE, token: TOKEN }, { fetch });
+  await writer.deleteNote('group/app', 7, 55);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]?.method, 'DELETE');
+  assert.equal(calls[0]?.url, `${BASE}/api/v4/projects/group%2Fapp/merge_requests/7/notes/55`);
+});
+
 void test('listNotes paginates and maps notes', async () => {
   const page1 = [{ id: 1, body: 'first', system: false }];
   const page2 = [{ id: 2, body: 'second', author: { username: 'dev' }, system: true }];
@@ -148,8 +157,22 @@ void test('listDiscussions paginates and derives resolved from resolvable notes'
       id: 'disc-a',
       individual_note: false,
       notes: [
-        { id: 10, body: 'thread', resolvable: true, resolved: true, system: false },
-        { id: 11, body: 'reply', resolvable: true, resolved: true, system: false },
+        {
+          id: 10,
+          body: 'thread',
+          resolvable: true,
+          resolved: true,
+          system: false,
+          position: { new_path: 'new.ts', new_line: 12, old_path: 'old.ts', old_line: 7 },
+        },
+        {
+          id: 11,
+          body: 'reply',
+          resolvable: true,
+          resolved: true,
+          system: false,
+          position: { new_path: 'new.ts', new_line: null, old_path: 'old.ts', old_line: 8 },
+        },
       ],
     },
   ];
@@ -188,6 +211,8 @@ void test('listDiscussions paginates and derives resolved from resolvable notes'
   assert.equal(discussions[0]?.id, 'disc-a');
   assert.equal(discussions[0]?.resolved, true);
   assert.equal(discussions[0]?.individualNote, false);
+  assert.deepEqual(discussions[0]?.notes[0]?.position, { path: 'new.ts', line: 12 });
+  assert.deepEqual(discussions[0]?.notes[1]?.position, { path: 'old.ts', line: 8 });
 
   assert.equal(discussions[1]?.id, 'disc-b');
   assert.equal(discussions[1]?.resolved, false);

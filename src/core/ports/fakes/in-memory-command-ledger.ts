@@ -27,6 +27,10 @@ function dueMillis(record: CommandRecord): number {
   return Date.parse(record.dueAt);
 }
 
+function isActive(record: CommandRecord): boolean {
+  return record.status === 'dispatched' || record.status === 'retry-wait';
+}
+
 function isOverdue(record: CommandRecord, now: Date, graceMs: number): boolean {
   if (record.status !== 'dispatched')
     return false;
@@ -139,6 +143,15 @@ export class InMemoryCommandLedger implements CommandLedger {
     return [...this.#records.values()]
       .filter((record) => isOverdue(record, now, graceMs))
       .sort((left, right) => Date.parse(left.deadlineAt) - Date.parse(right.deadlineAt))
+      .slice(0, limit)
+      .map((record) => clone(record));
+  }
+
+  async listActive(projectId: string, mrIid: number, limit: number): Promise<CommandRecord[]> {
+    return [...this.#records.values()]
+      .filter((record) => record.projectId === projectId && record.mrIid === mrIid)
+      .filter((record) => isActive(record))
+      .sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt))
       .slice(0, limit)
       .map((record) => clone(record));
   }

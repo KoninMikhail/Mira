@@ -108,6 +108,58 @@ void test('getPresenceSnapshot: no matching pipeline → empty jobs', async () =
   assert.deepEqual(snap.jobs, []);
 });
 
+void test('current merged result uses its synthetic SHA; bridges and conflicts are visible', async () => {
+  const fakeFetch: typeof fetch = async (input) => {
+    const path = new URL(urlOf(input)).pathname;
+    if (path.endsWith('/merge_requests/7'))
+      return jsonResponse({
+        sha: 'source',
+        state: 'opened',
+        detailed_merge_status: 'conflict',
+        has_conflicts: true,
+        head_pipeline: {
+          id: 42,
+          status: 'running',
+          sha: 'synthetic',
+          ref: 'refs/merge-requests/7/merge',
+          source: 'merge_request_event',
+        },
+      });
+    if (path.endsWith('/pipelines/42/jobs'))
+      return jsonResponse([{ id: 1, name: 'test', status: 'success' }]);
+    if (path.endsWith('/pipelines/42/bridges'))
+      return jsonResponse([{ id: 2, name: 'child', status: 'running' }]);
+    throw new Error(path);
+  };
+  const reader = GitLabCiReader.fromConfig({ baseUrl: BASE, token: TOKEN }, { fetch: fakeFetch });
+  const snapshot = await reader.getPresenceSnapshot('group/app', 7, 'source');
+  assert.equal(snapshot.pipelineId, 42);
+  assert.equal(snapshot.mergeStatus, 'conflict');
+  assert.equal(snapshot.hasConflicts, true);
+  assert.deepEqual(
+    snapshot.jobs.map((job) => job.status),
+    ['success', 'running'],
+  );
+  const stale = await reader.getPresenceSnapshot('group/app', 7, 'previous');
+  assert.equal(stale.headSha, 'source');
+  assert.equal(stale.pipelineId, undefined);
+});
+
+void test('a CI API failure preserves the MR status instead of claiming no CI', async () => {
+  const reader = GitLabCiReader.fromConfig(
+    { baseUrl: BASE, token: TOKEN },
+    {
+      fetch: async (input) =>
+        urlOf(input).includes('/pipelines')
+          ? new Response(null, { status: 403 })
+          : jsonResponse({ sha: 'abc', detailed_merge_status: 'checking' }),
+    },
+  );
+  const snapshot = await reader.getPresenceSnapshot('group/app', 7, 'abc');
+  assert.equal(snapshot.ciUnavailable, true);
+  assert.equal(snapshot.mergeStatus, 'checking');
+});
+
 void test('getJobTrace: fetches plain-text job log', async () => {
   const fakeFetch: typeof fetch = (input) => {
     const url = urlOf(input);

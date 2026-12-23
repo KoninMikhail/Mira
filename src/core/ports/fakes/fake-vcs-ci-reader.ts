@@ -16,7 +16,7 @@ export class FakeVcsCiReader implements VcsCiReader {
       return Promise.reject(this.fail);
 
     return Promise.resolve({
-      description: this.snapshot.description,
+      ...this.snapshot,
       jobs: [...this.snapshot.jobs],
     });
   }

@@ -16,6 +16,7 @@ export const HARNESS_FILES = [
 export type HarnessFile = (typeof HARNESS_FILES)[number];
 
 export const OPTIONAL_HARNESS_FILES = [
+  'prompts/intent.md',
   'system/review-agent.md',
   'prompts/review-agent.md',
 ] as const;

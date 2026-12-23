@@ -1,4 +1,35 @@
 {
+  "readiness": {
+    "ok": "no code issues found",
+    "start": "Starting the code review. See the pipeline status below.",
+    "waitConflict": "🦊 I see conflicts with the target branch. I’ll wait until you resolve them, then check CI and start the review automatically. For a review now, write `@mira review`.",
+    "remind": "👀 New commits landed after my review. Some comments may be outdated. For another look, write `@mira review`.",
+    "outdated": "The code changed after review. This result is for an earlier commit.",
+    "progress": "Required checks passed: {{passed}} of {{total}}.",
+    "warnings": "Optional checks failed: {{warnings}}.",
+    "ci": {
+      "green": "🟢 Required checks passed",
+      "warning": "🟡 No required checks failed",
+      "running": "🔵 Required checks still running",
+      "red": "🔴 Required check failed",
+      "blocked": "🟠 Required check needs a manual action",
+      "canceled": "⚪ Checks canceled",
+      "none": "⚪ No required checks found",
+      "timeout": "🟠 Wait timed out; checks are still running",
+      "unknown": "⚪ Could not read CI status"
+    },
+    "merge": {
+      "conflict": "🔴 Resolve conflicts with the target branch before merging.",
+      "need_rebase": "Rebase required.",
+      "checking": "Merge readiness is not yet known.",
+      "mergeable": "GitLab allows merging.",
+      "discussions_not_resolved": "There are unresolved discussions.",
+      "not_approved": "Approvals are missing.",
+      "ci_must_pass": "GitLab requires a successful pipeline.",
+      "ci_still_running": "GitLab is waiting for the pipeline.",
+      "other": "GitLab does not currently allow merging."
+    }
+  },
   "verdict": {
     "ok": "ok to merge",
     "risks": "there are risks",
@@ -27,6 +58,12 @@
     "major_many": "{{count}} important",
     "major_other": "{{count}} important",
     "minor": "{{count}} minor"
+  },
+  "conversation": {
+    "summary": "💬 **Want to discuss the review?** Ask here or on a line of code: `@mira why is this risky?` or `@mira show me a fix`.\n\nAfter a push, reply to a specific finding with `@mira check my fix`. I stay out of conversations unless you tag me with `@mira`.",
+    "critical": "_To clarify the risk, reply here: `@mira how can I reproduce this?`_",
+    "major": "_💬 Want an example? Ask here: `@mira how can I fix this?`_",
+    "minor": "_💬 See it differently? Reply with `@mira` and your reasoning. Let’s check the code together._"
   },
   "summary": {
     "heading": "## Review",

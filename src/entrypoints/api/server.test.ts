@@ -46,6 +46,62 @@ function mrPayload(overrides: Record<string, unknown> = {}): Record<string, unkn
   };
 }
 
+void test('pipeline hooks only wake watches; MR updates wake even when push reviews are off', async () => {
+  const wakes: unknown[] = [];
+  const server = createWebhookServer({
+    secret: 'token',
+    policyFor: testPolicy.bind(null, {}),
+    enqueue: () => assert.fail('no new review'),
+    onReadiness: async (event) => {
+      wakes.push([event.kind, event.projectId, event.mrIid, event.headSha]);
+    },
+  });
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const addr = server.address();
+  assert.ok(addr && typeof addr === 'object');
+  const post = async (event: string, body: unknown, token = 'token') => {
+    const response = await fetch(`http://127.0.0.1:${String(addr.port)}/webhook`, {
+      method: 'POST',
+      headers: { 'x-gitlab-event': event, 'x-gitlab-token': token },
+      body: JSON.stringify(body),
+    });
+    return response.status;
+  };
+  const pipeline = {
+    object_kind: 'pipeline',
+    project: { path_with_namespace: 'group/app' },
+    object_attributes: { sha: 'sha1', status: 'success' },
+    merge_request: { iid: 7 },
+  };
+  try {
+    assert.equal(await post('Pipeline Hook', pipeline, 'wrong'), 401);
+    assert.equal(await post('Pipeline Hook', { ...pipeline, object_attributes: {} }), 204);
+    assert.equal(await post('Pipeline Hook', pipeline), 202);
+    assert.equal(await post('Pipeline Hook', { ...pipeline, merge_request: null }), 202);
+    assert.equal(
+      await post(
+        'Merge Request Hook',
+        mrPayload({
+          object_attributes: {
+            iid: 7,
+            action: 'update',
+            oldrev: 'sha1',
+            last_commit: { id: 'sha2' },
+          },
+        }),
+      ),
+      202,
+    );
+    assert.deepEqual(wakes, [
+      ['pipeline', 'group/app', 7, 'sha1'],
+      ['pipeline', 'group/app', undefined, 'sha1'],
+      ['mr', 'group/app', 7, 'sha2'],
+    ]);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 void test('webhook server rejects bad token with 401', async () => {
   const enqueued: unknown[] = [];
   const server = createWebhookServer({

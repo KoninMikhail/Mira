@@ -19,7 +19,11 @@ export interface HookDecisionInput {
 
 function looksRight(hook: ProjectHook): boolean {
   return (
-    hook.mergeRequestsEvents && hook.noteEvents && !hook.pushEvents && hook.enableSslVerification
+    hook.mergeRequestsEvents
+    && hook.noteEvents
+    && hook.pipelineEvents
+    && !hook.pushEvents
+    && hook.enableSslVerification
   );
 }
 

@@ -49,6 +49,11 @@ describe('classifyNote', () => {
   });
 
   it('skips the bot account and own reply marker', () => {
+    for (const marker of [SUMMARY_MARKER, findingMarker('deadbeef'), STATUS_MARKER, REPLY_MARKER])
+      assert.deepEqual(
+        classifyNote({ body: `${marker}\n\n@mira review`, system: false, action: 'create' }),
+        { kind: 'skip', reason: 'own-reply' },
+      );
     assert.deepEqual(
       classifyNote({
         body: 'I am posting a finding',
@@ -103,7 +108,7 @@ describe('classifyNote', () => {
     );
   });
 
-  it('routes a reply in a finding or summary thread as thread chat without @mira', () => {
+  it('stays silent in finding and summary threads without a new explicit mention', () => {
     const finding = findingThread();
     finding.notes.push({ id: 2, body: 'это точно баг? строка же под null check', system: false });
     assert.deepEqual(
@@ -114,7 +119,7 @@ describe('classifyNote', () => {
         author: 'dev',
         discussion: finding,
       }),
-      { kind: 'chat', channel: 'thread' },
+      { kind: 'skip', reason: 'unrelated' },
     );
 
     const summary = summaryThread();
@@ -127,11 +132,11 @@ describe('classifyNote', () => {
         author: 'dev',
         discussion: summary,
       }),
-      { kind: 'chat', channel: 'thread' },
+      { kind: 'skip', reason: 'unrelated' },
     );
   });
 
-  it('routes a root @mira mention as root chat', () => {
+  it('routes an addressed question on an individual note to root chat', () => {
     assert.deepEqual(
       classifyNote({
         body: '@mira зачем этот helper?',
@@ -154,6 +159,43 @@ describe('classifyNote', () => {
       }),
       { kind: 'chat', channel: 'root' },
     );
+  });
+
+  it('routes an addressed question about a finding to thread chat', () => {
+    const discussion = findingThread();
+    discussion.notes.push({ id: 2, body: '@mira а это точно баг?', system: false, author: 'dev' });
+    assert.deepEqual(
+      classifyNote({
+        body: '@mira а это точно баг?',
+        system: false,
+        action: 'create',
+        author: 'dev',
+        discussion,
+      }),
+      { kind: 'chat', channel: 'thread' },
+    );
+  });
+
+  it('distinguishes questions about commands from requests to execute them', () => {
+    for (const body of [
+      '@mira почему нужно ревью?',
+      '@mira как переписать описание?',
+      '@mira давай обсудим результаты ревью',
+      '@mira please explain the review',
+      '@mira проверь исправление',
+      '@mira\nэто точно баг?',
+      'Why is that unsafe? @mira',
+      'Ревью закончилось? @mira',
+      '@mira /src/index.ts is this handled here?',
+      `> ${REPLY_MARKER}\n> @mira review\n@mira почему?`,
+      '```\n@mira review\n```\n@mira почему?',
+      '@mira что значит `@mira review`?',
+    ])
+      assert.deepEqual(
+        classifyNote({ body, system: false, action: 'create' }),
+        { kind: 'chat', channel: 'root' },
+        body,
+      );
   });
 
   it('routes a rewrite-description alias as a command', () => {

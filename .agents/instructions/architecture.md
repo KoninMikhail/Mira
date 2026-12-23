@@ -49,7 +49,9 @@ sweeper handle retries and deadlines.
 
 1. `createReviewPipeline` (`core/orchestrator/pipeline.ts`):
    1. `resolvePolicy`.
-   2. `classifyPresence`: wait for required CI and post an ack. `@mira review` and manual runs skip the wait.
+   2. `classifyPresence`: defer automatic review on confirmed conflicts, then wait for required CI on the latest head.
+      Resolution removes only temporary bot notes without replies. `@mira review` and manual runs skip both waits but read CI.
+      Postgres `mr_ci_watch` persists waits. Pipeline/MR hooks wake them; the orchestrator also polls.
    3. Build `ReviewKey`: head SHA + `promptVersion` `review.v5`. The CI outcome is folded in as
       `+ci.green|red|none|timeout`.
    4. `StateStore.seen`: auto triggers skip a key that was already reviewed. ChatOps and manual runs re-review
@@ -59,8 +61,9 @@ sweeper handle retries and deadlines.
    calls `LlmRunner`, then aggregates and normalizes findings into a `ReviewResult`. It reports
    `degradations[]` instead of failing.
 3. `core/orchestrator/handle-result.ts` logs `review.harness`, calls `Publisher.publish`, then `StateStore.record`.
-   `LogPublisher` is dry-run. `GitLabPublisher` posts notes and discussions, approves on `verdict: ok`, and
-   unapproves otherwise.
+   `LogPublisher` is dry-run. `GitLabPublisher` posts notes and discussions; approval requires `ok` and
+   compatible CI and merge status. A published-head watch updates readiness without model calls and
+   reminds users about manual review after a push when automatic push review is off.
 
 Details: [`review-pipeline.md`](../../docs/04-architecture/review-pipeline.md),
 [`presence-and-ci-wait.md`](../../docs/04-architecture/presence-and-ci-wait.md),
@@ -70,14 +73,24 @@ Details: [`review-pipeline.md`](../../docs/04-architecture/review-pipeline.md),
 
 A note hook goes to `classifyNote` (`core/chatops`):
 - `@mira review` (and Russian aliases) queues a review;
-- `@mira ignore` mutes Mira;
+- `@mira ignore` / `unignore` mute or unmute a finding; `help`, `status`, and a bare `@mira` answer from
+  a deterministic reply with no model call;
 - rewrite-description becomes a `describe` command;
-- a dialogue in a Mira thread or a root `@mira` becomes a `reply` command. It is not a `ReviewJob`.
+- malformed mute controls and unsupported slash commands get a local joke and help hint;
+- natural requests check `IntentMemory` (Postgres turn cursors and per-project examples), then
+  a built-in RU/EN phrase index with bounded typo correction. Disputed keys bypass both.
+  Only misses use optional v2 `reply` routing. Core chooses targets and enforces confirmation
+  even on local matches. See [natural requests](../../docs/04-architecture/triggers.md#natural-requests);
+- a conversational `@mira` question becomes a `reply` command (`root` or `thread`), not a `ReviewJob`.
+  Thread context includes earlier turns and the original diff anchor when available.
+  Every turn requires a new mention; quoted examples, code and untagged replies do not trigger Mira.
 
 On a live publish, core first posts a status note in the same thread
 (`<!-- mira:status -->`) and later edits that note into the answer
 (`<!-- mira:reply -->`) or an error. Dry-run logs and does not post.
-Description rewrites still use `updateMrDescription`.
+Before `updateMrDescription`, core checks the draft for lost links and checklist items
+and rereads the description to avoid overwriting author edits. See
+[description rewrites](../../docs/04-architecture/triggers.md#description-rewrites).
 
 ## Worker harness
 
@@ -94,6 +107,10 @@ pack (`mcp:`), opened per routed pack at worker start (`src/entrypoints/worker/p
 Reference: [`harness.md`](../../docs/03-reference/harness.md).
 
 ## Principles
+
+Opt-in pilot analytics records scoped webhook facts and live findings in Postgres, not the
+worker contract or process counters. The API serves `/analytics` and a read-key file export.
+See [pilot analytics](../../docs/03-reference/pilot-analytics.md).
 
 - Test core without the network: fakes in `src/core/ports/fakes/index.ts` and `src/worker/testing/fakes.ts`.
 - Idempotency: `prompt_version` + `partition_version` are part of the store key. Bump them to force a re-review.

@@ -1,15 +1,19 @@
 /** Map a VCS discussion to assistant transcript turns. */
 import type { ThreadMessage } from '../../contracts/worker/index.ts';
-import { isMiraReply, miraThreadKind } from '../chatops/index.ts';
+import { isMiraReply, isMiraStatus, miraThreadKind } from '../chatops/index.ts';
 import type { MrDiscussion } from '../ports/index.ts';
 
 export function threadMessages(
   discussion: MrDiscussion,
   botUsername: string | undefined,
+  beforeNoteId?: number,
 ): ThreadMessage[] {
   const messages: ThreadMessage[] = [];
   for (const note of discussion.notes) {
-    if (note.system)
+    // A delayed webhook may already see later replies. The question is sent separately.
+    if (beforeNoteId !== undefined && note.id >= beforeNoteId)
+      continue;
+    if (note.system || isMiraStatus(note.body))
       continue;
 
     const role: ThreadMessage['role'] = isMiraRole(note.body, note.author, botUsername)
@@ -30,14 +34,7 @@ function isMiraRole(
   author: string | undefined,
   botUsername: string | undefined,
 ): boolean {
-  if (isMiraReply(body) || miraThreadKind(body))
-    return true;
-
-  if (author === undefined)
-    return false;
-
-  if (!botUsername)
-    return false;
-
-  return author.toLowerCase() === botUsername.toLowerCase();
+  if (author && botUsername)
+    return author.toLowerCase() === botUsername.toLowerCase();
+  return isMiraReply(body) || !!miraThreadKind(body);
 }

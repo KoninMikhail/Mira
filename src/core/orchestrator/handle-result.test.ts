@@ -187,6 +187,7 @@ void test('a succeeded review is published once and then finished', async () => 
     {
       job: { projectId: 'group/app', mrIid: 42, headSha: head },
       result: review,
+      publication: { id: 'r1', automatic: true },
       freshSummary: false,
     },
   ]);
@@ -202,6 +203,7 @@ void test('an explicit review posts a fresh summary', async () => {
   );
   assert.equal(disposition, 'published');
   assert.equal(harness.publisher.published[0]?.freshSummary, true);
+  assert.deepEqual(harness.publisher.published[0]?.publication, { id: 'r1', automatic: false });
 });
 
 void test('a review whose head moved is stale and unpublished', async () => {
@@ -301,6 +303,55 @@ void test('a rewritten description is saved and confirmed in the discussion', as
   );
 });
 
+void test('author edits stop a rewrite and update the original status only once', async () => {
+  const harness = resultHarness();
+  harness.translator.setText('en', 'chatops', 'rewriteChanged', 'Kept the newer text.');
+  const ack = await harness.writer.createNote('group/app', 42, 'Queued');
+  await seed(harness, describeCmd, { ackNoteId: ack.id, discussionId: 'd1' });
+  harness.reader.getMrDescription = async () => 'New context added by the author';
+  const result = ok(describeCmd, { description: 'Model draft' });
+  assert.equal(await harness.handler.handle(result), 'stale-description');
+  assert.equal(await harness.handler.handle(result), 'duplicate');
+  assert.equal((await row(harness, describeCmd.commandId)).status, 'stale');
+  assert.deepEqual(harness.writer.mrDescriptions, []);
+  assert.equal(ack.body, `${REPLY_MARKER}\n\nKept the newer text.`);
+  assert.deepEqual((await harness.writer.getDiscussion('group/app', 42, 'd1')).notes, []);
+});
+
+void test('a draft missing an attachment leaves the description intact and warns in the thread', async () => {
+  const harness = resultHarness();
+  harness.translator.setText('en', 'chatops', 'rewriteIncomplete', 'Kept the attachment.');
+  const description = '![Example](/uploads/abc/example.png)';
+  const command = { ...describeCmd, mr: { ...describeCmd.mr, description } };
+  harness.reader.getMrDescription = async () => description;
+  await seed(harness, command, { discussionId: 'd1' });
+  assert.equal(
+    await harness.handler.handle(ok(command, { description: 'Text only' })),
+    'failed-published',
+  );
+  assert.deepEqual(harness.writer.mrDescriptions, []);
+  assert.equal((await row(harness, command.commandId)).status, 'failed');
+  const thread = await harness.writer.getDiscussion('group/app', 42, 'd1');
+  assert.equal(thread.notes[0]?.body, `${REPLY_MARKER}\n\nKept the attachment.`);
+});
+
+void test('a failed description read never writes; redelivery after a PUT only confirms', async () => {
+  const harness = resultHarness();
+  await seed(harness, describeCmd, { discussionId: 'd1' });
+  const result = ok(describeCmd, { description: 'Model draft' });
+  harness.reader.getMrDescription = async () => {
+    throw new Error('GitLab unavailable');
+  };
+  await assert.rejects(harness.handler.handle(result), /unavailable/);
+  assert.deepEqual(harness.writer.mrDescriptions, []);
+  assert.equal((await row(harness, describeCmd.commandId)).status, 'dispatched');
+  harness.reader.getMrDescription = async () => 'Model draft';
+  assert.equal(await harness.handler.handle(result), 'published');
+  assert.deepEqual(harness.writer.mrDescriptions, []);
+  const thread = await harness.writer.getDiscussion('group/app', 42, 'd1');
+  assert.equal(thread.notes[0]?.body, `${REPLY_MARKER}\n\n${DESCRIPTION_UPDATED_REPLY}`);
+});
+
 void test('a dry-run description rewrite logs and does not write', async () => {
   const harness = resultHarness({ publishReplies: false });
   await seed(harness, describeCmd, { noteId: 7, discussionId: 'd1' });
@@ -309,6 +360,7 @@ void test('a dry-run description rewrite logs and does not write', async () => {
     'published',
   );
   assert.deepEqual(harness.writer.mrDescriptions, []);
+  assert.deepEqual(harness.reader.requested, []);
   const discussion = await harness.writer.getDiscussion('group/app', 42, 'd1');
   assert.deepEqual(discussion.notes, []);
   const entries = logged(harness.logger.entries, 'info', 'assistant.rewrite_description.dry_run');

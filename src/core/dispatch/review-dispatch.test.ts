@@ -37,6 +37,12 @@ void test('dispatch publishes the review command and records the review key', as
   assert.deepEqual(row.meta, { reviewKey: sampleReviewKey(), trigger: 'push' });
 });
 
+void test('an explicit full review keeps the requested mode', async () => {
+  const { harness, reviewDispatch, input } = reviewCase();
+  await reviewDispatch({ ...input, job: { ...input.job, trigger: 'chatops', full: true } });
+  assert.deepEqual(harness.bus.published[0]?.payload, { trigger: 'chatops', mode: 'full' });
+});
+
 void test('dispatch attaches CI evidence when the pipeline has it', async () => {
   const ci: CiContext = {
     status: 'red',

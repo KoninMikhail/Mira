@@ -15,23 +15,37 @@ function job(overrides: Partial<CiJob> & Pick<CiJob, 'status'>): CiJob {
   };
 }
 
-void test('classifyRequiredCi: ignores when:manual even if failed or pending', () => {
+void test('classifyRequiredCi: manual is optional only with allow_failure', () => {
   assert.equal(
     classifyRequiredCi([
       job({ name: 'test', status: 'success' }),
-      job({ name: 'deploy', status: 'manual', when: 'manual' }),
+      job({ name: 'deploy', status: 'manual', when: 'manual', allowFailure: true }),
     ]),
     'green',
   );
   assert.equal(
     classifyRequiredCi([
       job({ name: 'test', status: 'success' }),
-      job({ name: 'deploy', status: 'failed', when: 'manual' }),
+      job({ name: 'deploy', status: 'failed', when: 'manual', allowFailure: true }),
     ]),
     'green',
   );
-  assert.equal(classifyRequiredCi([job({ status: 'pending', when: 'manual' })]), 'none');
-  assert.equal(isOptionalManualJob(job({ status: 'manual', when: 'manual' })), true);
+  assert.equal(
+    classifyRequiredCi([job({ status: 'pending', when: 'manual', allowFailure: true })]),
+    'none',
+  );
+  assert.equal(isOptionalManualJob(job({ status: 'manual', when: 'manual' })), false);
+  assert.equal(isOptionalManualJob(job({ status: 'manual', allowFailure: true })), true);
+  assert.equal(classifyRequiredCi([job({ status: 'manual' })]), 'blocked');
+  assert.equal(classifyRequiredCi([job({ status: 'manual', when: 'manual' })]), 'blocked');
+  assert.equal(classifyRequiredCi([job({ status: 'failed', when: 'manual' })]), 'red');
+  assert.equal(
+    classifyRequiredCi([
+      job({ status: 'success' }),
+      job({ status: 'running', allowFailure: true }),
+    ]),
+    'green',
+  );
 });
 
 void test('classifyRequiredCi: running / green / red / none', () => {
@@ -41,7 +55,7 @@ void test('classifyRequiredCi: running / green / red / none', () => {
   assert.equal(classifyRequiredCi([job({ status: 'success' })]), 'green');
   assert.equal(classifyRequiredCi([job({ status: 'skipped' })]), 'green');
   assert.equal(classifyRequiredCi([job({ status: 'failed' })]), 'red');
-  assert.equal(classifyRequiredCi([job({ status: 'canceled' })]), 'red');
+  assert.equal(classifyRequiredCi([job({ status: 'canceled' })]), 'canceled');
 });
 
 void test('classifyRequiredCi: allow_failure failure does not paint the wait red', () => {

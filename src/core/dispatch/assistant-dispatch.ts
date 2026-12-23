@@ -3,7 +3,7 @@
  * A missing diff-ref set is skipped. Bus and dispatcher failures stay
  * dispatched so the note is not answered twice.
  */
-import type { ThreadMessage } from '../../contracts/worker/index.ts';
+import type { IntentRouting, ThreadMessage } from '../../contracts/worker/index.ts';
 import { isPresent } from '../../shared/lib/guards/index.ts';
 import type { IncomingMrNote } from '../assistant/index.ts';
 import type { ProjectPolicy } from '../policy/index.ts';
@@ -15,6 +15,7 @@ import type { CoreLogger } from './types.ts';
 export type AssistantChannel = 'rewrite-description' | 'thread' | 'root';
 
 export type AssistantDispatch = (input: {
+  routing?: IntentRouting;
   note: IncomingMrNote;
   channel: AssistantChannel;
   thread: ThreadMessage[];
@@ -86,6 +87,7 @@ function replyRequest(
     policy: input.policy,
     payload: {
       channel,
+      ...(input.routing && { routing: input.routing }),
       ...(isPresent(discussionId)
         ? { discussionId }
         : {}),

@@ -1,4 +1,6 @@
 export const METRIC_NAMES = {
+  intentRoutesTotal: 'intent_routes_total',
+  intentFeedbackTotal: 'intent_feedback_total',
   reviewsTotal: 'reviews_total',
   reviewDurationSeconds: 'review_duration_seconds',
   engineErrorsTotal: 'engine_errors_total',

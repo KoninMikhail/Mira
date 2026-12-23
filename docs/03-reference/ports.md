@@ -26,6 +26,8 @@ Source: `src/core/ports/index.ts`. Implementations — `src/adapters/*` (wired i
 ```typescript
 interface VcsReader {
   getMrContext(projectId: string, mrIid: number): Promise<MrContext>;
+  getMrDescription(projectId: string, mrIid: number): Promise<string>;
+  getDiffRefs(projectId: string, mrIid: number): Promise<DiffRefs | undefined>;
 }
 ```
 
@@ -108,6 +110,7 @@ interface MrNote {
   id: number;
   body: string;
   author?: string;
+  position?: { path: string; line?: number }; // Original diff anchor, old side for deletions.
   system: boolean;
 }
 

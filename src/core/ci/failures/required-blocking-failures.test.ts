@@ -15,14 +15,15 @@ function job(overrides: Partial<CiJob>): CiJob {
   };
 }
 
-void test('requiredBlockingFailures: skips manual and allow_failure', () => {
+void test('requiredBlockingFailures: skips optional jobs but includes failed manual gates', () => {
   assert.deepEqual(
     requiredBlockingFailures([
       job({ id: 1, name: 'test' }),
       job({ id: 2, name: 'lint', allowFailure: true }),
       job({ id: 3, name: 'deploy', when: 'manual' }),
       job({ id: 4, name: 'build', status: 'success' }),
+      job({ id: 5, name: 'optional', when: 'manual', allowFailure: true }),
     ]).map((item) => item.name),
-    ['test'],
+    ['test', 'deploy'],
   );
 });

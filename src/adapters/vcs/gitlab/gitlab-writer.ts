@@ -18,6 +18,12 @@ interface GitLabNoteJson {
   system?: boolean;
   resolvable?: boolean;
   resolved?: boolean;
+  position?: {
+    new_path?: string;
+    old_path?: string;
+    new_line?: number | null;
+    old_line?: number | null;
+  } | null;
 }
 
 /** Subset of GitLab discussion JSON used for mapping. */
@@ -61,6 +67,10 @@ export class GitLabWriter implements VcsWriter {
     const path = `projects/${encodedId}/merge_requests/${String(mrIid)}/notes/${String(noteId)}`;
     const note = await this.#client.put<GitLabNoteJson>(path, { body });
     return toMrNote(note);
+  }
+
+  async deleteNote(projectId: string, mrIid: number, noteId: number): Promise<void> {
+    await this.#client.delete(`${this.#mrNotesPath(projectId, mrIid)}/${String(noteId)}`);
   }
 
   async listDiscussions(projectId: string, mrIid: number): Promise<MrDiscussion[]> {
@@ -162,6 +172,16 @@ function toMrNote(note: GitLabNoteJson): MrNote {
   if (username !== undefined)
     mapped.author = username;
 
+  const position = note.position;
+  if (position) {
+    const removed = position.new_line == null && position.old_line != null;
+    const path = removed
+      ? position.old_path
+      : position.new_path;
+    const line = position.new_line ?? position.old_line;
+    if (path)
+      mapped.position = { path, ...(typeof line === 'number' && { line }) };
+  }
   return mapped;
 }
 

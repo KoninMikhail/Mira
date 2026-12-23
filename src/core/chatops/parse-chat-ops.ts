@@ -1,48 +1,42 @@
 /**
  * Pure parser for `@mira` ChatOps commands in MR note bodies (docs/04-architecture/triggers.md).
  *
- * Routing stays a deterministic whitelist: no LLM intent classifier.
+ * Explicit shortcuts take precedence over learned or model-selected intents.
  * Review and rewrite-description accept a small set of natural-language aliases.
  */
-import { MIRA_MENTION } from './constants.ts';
+import { miraRequest } from './mira-request.ts';
 import type { ChatOpsCommand } from './types.ts';
 
 /**
  * Imperative / “do it again” phrasing around review/ревью.
  * Lone questions like «что такое ревью» must not match.
  */
-const REVIEW_ALIAS =
-  /(?:давай|сделай|запусти|проведи|повтори|хочу|надо|нужно|please|need|run|start).{0,60}(?:ревью|review)|(?:новое|ещё|еще)\s+(?:ревью|review)|(?:ревью|review)\s+(?:ещё|еще|снова|заново|please)/iu;
+const REVIEW_REQUEST =
+  /^(?:давай|сделай|запусти|проведи|повтори|хочу|надо|нужно|пожалуйста|please|need|run|start|новое|ещё|еще)$/u;
+const REVIEW_MODIFIER =
+  /^(?:новое|полное|повторное|ещё|еще|раз|пожалуйста|сделай|проведи|запусти|run|a|new|full|another|code)$/u;
 
-/** Rewrite-the-MR-description intent: verb + description/MR message. */
-const REWRITE_DESCRIPTION =
-  /(?:улучш|перепиш|обнов|поправ|отредактир|напиш|rewrite|improve|update|edit).{0,80}(?:описани|description|(?:mr|мр|merge[ -]?request).{0,24}сообщен|сообщен.{0,24}(?:mr|мр|merge[ -]?request))/iu;
+// Only complete shortcuts are commands. Additional prose needs intent routing.
+const REWRITE_RU =
+  /^(?:пожалуйста,? )?(?:улучши|перепиши|обнови|поправь|отредактируй|напиши) (?:(?:мое |моё )?описание(?: (?:mr|мр|мержа))?|(?:мой )?(?:mr|мр) сообщение|сообщение (?:mr|мр))(?: под текущий (?:diff|дифф))?[.!]?$/iu;
+const REWRITE_EN =
+  /^(?:please,? )?(?:rewrite|improve|update|edit) (?:(?:the|this|my) )?(?:(?:mr|merge[ -]?request) )?description[.!]?$/iu;
 
 /**
- * Parse the first `@mira` command in a note body.
- * Returns `undefined` when no valid command is found.
+ * Parse the first `@mira` command in a note body. A bare mention with no
+ * other command asks for `help`. Returns `undefined` when no command is found.
  */
 export function parseChatOps(noteBody: string): ChatOpsCommand | undefined {
-  const lines = noteBody.split(/\r?\n/);
-  for (const line of lines) {
-    const parsed = parseChatOpsLine(line);
-
-    if (parsed)
-      return parsed;
-  }
-  return undefined;
+  const request = miraRequest(noteBody);
+  if (request === undefined)
+    return undefined;
+  return parseRequestCommand(request);
 }
 
-function parseChatOpsLine(line: string): ChatOpsCommand | undefined {
-  const match = MIRA_MENTION.exec(line);
-
-  if (!match)
-    return undefined;
-
-  const afterMention = line.slice(match.index + match[0].length).trim();
-
+/** The router also needs the same visible text for non-command chat. */
+export function parseRequestCommand(afterMention: string): ChatOpsCommand | undefined {
   if (afterMention.length === 0)
-    return undefined;
+    return { kind: 'help' };
 
   const tokens = afterMention.split(/\s+/);
   const lowered = tokens.map((token) => token.toLowerCase());
@@ -52,47 +46,76 @@ function parseChatOpsLine(line: string): ChatOpsCommand | undefined {
     return undefined;
 
   if (first === 'ignore')
-    return parseIgnoreCommand(tokens);
+    return parseFingerprintCommand('ignore', tokens);
 
-  if (isReviewCommand(first, lowered, afterMention))
-    return { kind: 'review', full: lowered.includes('--full') };
+  if (first === 'unignore')
+    return parseFingerprintCommand('unignore', tokens);
 
-  if (REWRITE_DESCRIPTION.test(afterMention))
+  // Do not mistake a question or a refusal for an imperative shortcut.
+  const request = afterMention.replaceAll(/\s+/g, ' ');
+  const scheduledRequest = /^review when ready\?(?: appreciate it[.!]?)?$/iu.test(request);
+  const question = afterMention.includes('?') && !scheduledRequest;
+  const negated = /(?:^|\s)(?:не|нет|not|never|don't|no)(?:\s|[,.!]|$)/iu.test(afterMention);
+  if (question || negated)
+    return undefined;
+
+  if (tokens.length === 1) {
+    const keyword = stripTokenPunctuation(first);
+
+    if (keyword === 'help')
+      return { kind: 'help' };
+
+    if (keyword === 'status')
+      return { kind: 'status' };
+
+    if (keyword === 'describe')
+      return { kind: 'rewrite-description' };
+  }
+
+  if (scheduledRequest || isReviewCommand(first, lowered))
+    return {
+      kind: 'review',
+      full: lowered.some((word) => ['--full', 'full', 'полное', 'целиком'].includes(word)),
+    };
+
+  const rewrite = REWRITE_RU.test(request) || REWRITE_EN.test(request);
+  if (rewrite)
     return { kind: 'rewrite-description' };
 
   return undefined;
 }
 
-function isReviewCommand(first: string, lowered: string[], afterMention: string): boolean {
+function isReviewCommand(first: string, lowered: string[]): boolean {
   const normalizedFirst = stripTokenPunctuation(first);
 
-  if (normalizedFirst === 'review' || normalizedFirst === 'ревью')
-    return true;
-
-  if (first === '--full')
-    return lowered.some((token) => {
-      const normalized = stripTokenPunctuation(token);
-      return normalized === 'review' || normalized === 'ревью';
-    });
-
-  return REVIEW_ALIAS.test(afterMention);
+  const words = lowered.map(stripTokenPunctuation).filter((word) => word !== '--full');
+  const verb = words.findIndex((word) => word === 'review' || word === 'ревью');
+  if (verb < 0)
+    return false;
+  const direct = verb === 0 || REVIEW_REQUEST.test(normalizedFirst);
+  const modifiers = words.slice(1, verb).every((word) => REVIEW_MODIFIER.test(word));
+  const tail = words
+    .slice(verb + 1)
+    .every((word) =>
+      /^(?:again|please|full|заново|снова|целиком|еще|ещё|раз|пожалуйста)$/u.test(word),
+    );
+  return direct && modifiers && tail;
 }
 
 function stripTokenPunctuation(token: string): string {
-  return token.replaceAll(/^[^\p{L}\p{N}-]+|[^\p{L}\p{N}-]+$/gu, '');
+  return token.replace(/[,!.]+$/, '');
 }
 
-function parseIgnoreCommand(tokens: string[]): ChatOpsCommand | undefined {
-  if (tokens.length < 2)
+function parseFingerprintCommand(
+  kind: 'ignore' | 'unignore',
+  tokens: string[],
+): ChatOpsCommand | undefined {
+  if (tokens.length !== 2)
     return undefined;
 
-  const fingerprint = tokens[1]!.trim();
-
-  if (fingerprint.length === 0)
+  const fingerprint = tokens[1] ?? '';
+  if (!/^[a-f0-9]+$/i.test(fingerprint))
     return undefined;
 
-  if (tokens.length > 2)
-    return undefined;
-
-  return { kind: 'ignore', fingerprint };
+  return { kind, fingerprint };
 }

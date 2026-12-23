@@ -4,6 +4,8 @@
  */
 
 export type { DiffRefs } from '../../contracts/worker/index.ts';
+export type { IntentExample, IntentMemory, IntentProposal, IntentTurn } from './intent-memory.ts';
+export type { CiClaim, CiWatch, CiWatchStore, ReviewedHead } from './ci-watch.ts';
 export type { VcsReader } from './vcs/index.ts';
 export type { CiJob } from './vcs/index.ts';
 export type { PresenceSnapshot } from './vcs/index.ts';

@@ -4,6 +4,7 @@ export interface ProjectHook {
   url: string;
   mergeRequestsEvents: boolean;
   noteEvents: boolean;
+  pipelineEvents: boolean;
   pushEvents: boolean;
   enableSslVerification: boolean;
 }

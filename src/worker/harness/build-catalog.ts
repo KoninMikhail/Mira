@@ -155,7 +155,7 @@ function resolveFiles(name: string, chain: readonly ParsedPack[]): PackFiles {
 }
 
 function assertAgentFiles(name: string, review: ReviewSettings, files: PackFiles): void {
-  const hasAgentFiles = OPTIONAL_HARNESS_FILES.every((file) => files[file] !== undefined);
+  const hasAgentFiles = !!files['system/review-agent.md'] && !!files['prompts/review-agent.md'];
   if (review.mode === 'agent' && !hasAgentFiles)
     throw new HarnessError(
       `pack "${name}": review.mode agent needs system/review-agent.md and prompts/review-agent.md`,

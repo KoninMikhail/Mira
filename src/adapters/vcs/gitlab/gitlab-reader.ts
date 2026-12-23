@@ -93,6 +93,17 @@ export class GitLabReader implements VcsReader {
     };
   }
 
+  async getMrDescription(projectId: string, mrIid: number): Promise<string> {
+    const mr = await this.#client.get<GitLabMergeRequest>(
+      `projects/${encodeURIComponent(projectId)}/merge_requests/${String(mrIid)}`,
+    );
+    if (mr.description === null)
+      return '';
+    if (typeof mr.description !== 'string')
+      throw new Error('GitLab did not return the MR description');
+    return mr.description;
+  }
+
   /**
    * Fetch the MR diff anchors (`base_sha`/`start_sha`/`head_sha`) required to
    * post inline discussions. Returns `undefined` when GitLab has not computed

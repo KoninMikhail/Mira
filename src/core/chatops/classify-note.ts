@@ -1,14 +1,10 @@
-/**
- * Deterministic Note-hook router: system commands stay a whitelist (review
- * aliases, ignore, rewrite-description); everything else is either a
- * conversation or silence. No LLM classification.
- */
+/** Deterministic Note-hook router. Thread ownership never implies consent to chat. */
 import type { MrDiscussion } from '../ports/index.ts';
 import { isMiraReply } from './is-mira-reply.ts';
 import { isMiraStatus } from './is-mira-status.ts';
-import { mentionsMira } from './mentions-mira.ts';
+import { miraRequest } from './mira-request.ts';
 import { miraThreadKind } from './mira-thread-kind.ts';
-import { parseChatOps } from './parse-chat-ops.ts';
+import { parseRequestCommand } from './parse-chat-ops.ts';
 import type { ChatOpsCommand } from './types.ts';
 
 export type NoteSkipReason = 'system' | 'bot' | 'update' | 'own-reply' | 'unrelated';
@@ -16,6 +12,7 @@ export type NoteSkipReason = 'system' | 'bot' | 'update' | 'own-reply' | 'unrela
 export type NoteIntent =
   | { kind: 'skip'; reason: NoteSkipReason }
   | { kind: 'command'; command: ChatOpsCommand }
+  | { kind: 'unknown' }
   | { kind: 'chat'; channel: 'thread' | 'root' };
 
 export interface ClassifyNoteInput {
@@ -28,11 +25,6 @@ export interface ClassifyNoteInput {
   discussion?: MrDiscussion;
 }
 
-/**
- * Route an MR note. Commands win everywhere (emergency hatch). Replies in a
- * Mira-owned thread become conversation without requiring `@mira`. A new
- * root comment only becomes conversation when it tags `@mira`.
- */
 export function classifyNote(input: ClassifyNoteInput): NoteIntent {
   if (input.system)
     return { kind: 'skip', reason: 'system' };
@@ -42,26 +34,31 @@ export function classifyNote(input: ClassifyNoteInput): NoteIntent {
 
   const ownReply = isMiraReply(input.body);
   const ownStatus = isMiraStatus(input.body);
-  if (ownReply || ownStatus)
+  const header = input.body.trimStart().split('\n', 1)[0] ?? '';
+  const ownReview = header.startsWith('<!--') && !!miraThreadKind(header);
+  const ownNote = ownReply || ownStatus || ownReview;
+  if (ownNote)
     return { kind: 'skip', reason: 'own-reply' };
 
   if (isBotAuthor(input.author, input.botUsername))
     return { kind: 'skip', reason: 'bot' };
 
-  const command = parseChatOps(input.body);
+  const request = miraRequest(input.body);
+  if (request === undefined)
+    return { kind: 'skip', reason: 'unrelated' };
 
+  const command = parseRequestCommand(request);
   if (command)
     return { kind: 'command', command };
 
-  const first = input.discussion?.notes[0];
+  // Malformed controls and playful non-requests do not need a checkout.
+  if (/^(?:un)?ignore(?:\s+…)?$|^\/[\w-]+(?:\s|$)|^(?:танцуй|dance)[!.]*$/iu.test(request))
+    return { kind: 'unknown' };
 
-  if (first && miraThreadKind(first.body))
+  if (input.discussion && !input.discussion.individualNote)
     return { kind: 'chat', channel: 'thread' };
 
-  if (mentionsMira(input.body))
-    return { kind: 'chat', channel: 'root' };
-
-  return { kind: 'skip', reason: 'unrelated' };
+  return { kind: 'chat', channel: 'root' };
 }
 
 function isBotAuthor(author: string | undefined, botUsername: string | undefined): boolean {

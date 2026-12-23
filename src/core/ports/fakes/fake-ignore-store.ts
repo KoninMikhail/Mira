@@ -16,6 +16,11 @@ export class FakeIgnoreStore implements IgnoreStore {
     return Promise.resolve();
   }
 
+  unignore(projectId: string, mrIid: number, fingerprint: string): Promise<void> {
+    this.muted.get(this.mrKey(projectId, mrIid))?.delete(fingerprint);
+    return Promise.resolve();
+  }
+
   ignored(projectId: string, mrIid: number): Promise<Set<string>> {
     return Promise.resolve(new Set(this.muted.get(this.mrKey(projectId, mrIid)) ?? []));
   }

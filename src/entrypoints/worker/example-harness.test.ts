@@ -44,6 +44,21 @@ function cliRunner() {
   });
 }
 
+test('CLI packs ship the same description and review templates as the built-in pack', async () => {
+  const builtin = buildHarnessCatalog(await readHarnessTree(path.resolve('harness'))).forModel(
+    'any-model',
+  );
+  for (const dir of [EXAMPLE_DIR, ...CLI_WORKERS.map((worker) => worker.dir)]) {
+    const pack = buildHarnessCatalog(await readHarnessTree(dir)).forModel('any-model');
+    for (const file of [
+      'prompts/assistant.md',
+      'prompts/review.md',
+      'prompts/review-agent.md',
+    ] as const)
+      assert.equal(pack.files[file], builtin.files[file], `${dir}: ${file}`);
+  }
+});
+
 test('the Claude Code example harness fits the cli engine', async () => {
   const catalog = buildHarnessCatalog(await readHarnessTree(EXAMPLE_DIR));
   assert.equal(catalog.defaultPack, 'claude-code');

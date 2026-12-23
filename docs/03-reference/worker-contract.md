@@ -116,6 +116,15 @@ A new optional field is a minor change and keeps `schemaVersion: 2`. Renaming or
 | `question` | `ThreadMessage` | yes | |
 | `thread` | `ThreadMessage[]` | yes | |
 | `ci` | `CiContext` | no | Omit when absent |
+| `routing` | `{ context, examples }` | no | Context: `mr`, `finding`, `summary`, `thread`. At most eight `{ phrase, intent }` examples; phrase length ≤ 120 |
+
+The optional `reply` output `decision` is `{ intent, mode }` where `mode` is
+`run` or `ask`. Intent is one of `review`, `full_review`, `describe`, `ignore`,
+`unignore`, `status`, `pipeline_status`, `help`, `check_fix`, `explain`,
+`suggest`, `conversation`. Only an opted-in, matching ledger record may route
+it; core chooses the target and confirmation policy. Without routing, the
+worker returns an ordinary body. Roll out workers and orchestrator before
+enabling the new API. No schema bump, new queue or review key change.
 
 ### `ThreadMessage` and `CiContext`
 
@@ -182,7 +191,7 @@ Succeeded `output` by `kind`:
 | --- | --- | --- |
 | `review` | `ReviewResult` | `verdict`, `summary` string, `findings` array of `Finding`, optional `degradations` string array |
 | `describe` | `DescribeOutput` | `description` string |
-| `reply` | `ReplyOutput` | `body` string |
+| `reply` | `ReplyOutput` | `body` string, optional `decision` (see [reply payload](#payload-reply)) |
 
 | Field | Type | Required | Rule |
 | --- | --- | --- | --- |

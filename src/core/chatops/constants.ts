@@ -1,5 +1,8 @@
-/** `@mira` mention that does not match longer names like `@mirage`. */
-export const MIRA_MENTION = /@mira(?!\w)/i;
+/** A standalone mention, not an email, escaped tag, URL or longer GitLab username. */
+export const MIRA_MENTION = /(?<![\p{L}\p{N}_@./\\"'«“‘-])@mira(?![\p{L}\p{N}_-]|\.[\p{L}\p{N}])/iu;
+
+/** Characters of a head SHA shown in chat status. */
+export const SHORT_SHA_LENGTH = 8;
 
 /** Hidden marker for the single MR summary note. */
 export const SUMMARY_MARKER = '<!-- mira:summary -->';

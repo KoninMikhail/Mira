@@ -2,4 +2,7 @@
 export type ChatOpsCommand =
   | { kind: 'review'; full: boolean }
   | { kind: 'ignore'; fingerprint: string }
-  | { kind: 'rewrite-description' };
+  | { kind: 'unignore'; fingerprint: string }
+  | { kind: 'rewrite-description' }
+  | { kind: 'status' }
+  | { kind: 'help' };

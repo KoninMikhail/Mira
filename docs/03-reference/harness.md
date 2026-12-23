@@ -63,6 +63,7 @@ models:
 | `prompts/review.md` | Review prompt template; the diff and repository rules are appended after it |
 | `prompts/review-agent.md` | Optional. Required after inheritance when `review.mode` is `agent`. The built-in `default` pack ships it |
 | `prompts/assistant.md` | Describe and reply prompt template |
+| `prompts/intent.md` | Optional. Classify an addressed request using a bounded history and project examples. No diff, workspace or MCP tools in this call |
 
 A file may come from the pack or from any pack it extends. Every pack must end up with all six, none empty. System files are trimmed.
 
@@ -86,6 +87,34 @@ A file may come from the pack or from any pack it extends. Every pack must end u
 | `chat.kind` | assistant | `rewrite-description`, `thread`, or `root` |
 | `chat.user_message` | assistant | User message for this call |
 | `chat.thread` | assistant | `- **mira**` or `- **user (@<author>)**` blocks separated by a blank line. Empty thread: `(empty — first message in this conversation)`. Missing author: `unknown` |
+
+### Conversation
+
+For [natural requests](../04-architecture/triggers.md#natural-requests), the
+routed model first returns a JSON intent and mode. Missing classifier prompts
+or malformed decisions fall back to ordinary replies. A confirmed phrase can
+skip this call without skipping the actual review, rewrite or code answer.
+
+For `root` and `thread`, answer only the addressed question. Treat earlier
+turns as context, not new requests. For a fix check, compare the specific
+issue with the code at `mr.sha`, cite the short SHA and relevant code, or ask
+for missing context. The original discussion line may have moved. A reply is
+not a review, approval or thread resolution.
+
+### MR description and review
+
+The built-in `rewrite-description` prompt edits the existing description against
+the diff. The ordered Markdown sections cover motivation, behavior changes, how
+to verify, important details and related work. Omit empty sections. Include
+reproducible steps with preconditions, actions and observable results only when
+supported by the MR, code or tests. Suggested checks are not executed tests.
+Retain author constraints, rationale, exclusions and project-specific fields.
+See [publication safeguards](../04-architecture/triggers.md#description-rewrites).
+
+Both review modes use the description as untrusted evidence of intent, including
+acceptance criteria and proposed checks. A requirements finding needs a concrete
+mismatch in the changed code, not a missing heading, unchecked box or a guess
+about another chunk. These rules also apply to free-form descriptions.
 
 ## pack.yml
 

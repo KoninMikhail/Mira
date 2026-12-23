@@ -4,6 +4,7 @@ import { test } from 'node:test';
 /** Unit tests for the idempotent GitLabPublisher. Uses in-memory fakes — no network. */
 import type { Finding, ReviewResult } from '../../../contracts/worker/index.ts';
 import { FINDING_MARKER_RE, SUMMARY_MARKER, findingMarker } from '../../../core/chatops/index.ts';
+import { readiness } from '../../../core/ci/index.ts';
 import type { JobKey } from '../../../core/domain/index.ts';
 import { findingFingerprint } from '../../../core/idempotency/index.ts';
 import { FakeIgnoreStore, FakeVcsWriter } from '../../../core/ports/fakes/index.ts';
@@ -62,6 +63,165 @@ function sampleResult(over: Partial<ReviewResult> = {}): ReviewResult {
   };
 }
 
+void test('pilot observations contain only live visible findings, not progress or unavailable summaries', async () => {
+  const writer = new FakeVcsWriter();
+  const ignoreStore = new FakeIgnoreStore();
+  const seen: string[][] = [];
+  const publisher = new GitLabPublisher({
+    writer,
+    ignoreStore,
+    onPublished: async (_job, _publication, keys) => {
+      seen.push(keys);
+    },
+  });
+  const publication = { id: 'review-1', automatic: true };
+  const result = sampleResult();
+  const [first, second] = result.findings;
+  assert.ok(first && second);
+  await ignoreStore.ignore(job.projectId, job.mrIid, findingFingerprint(first));
+  await publisher.publish({ job, publication, result: presenceAckResult('starting', 'green') });
+  await publisher.publish({ job, publication, result: unavailableReviewResult('unavailable') });
+  await publisher.publish({ job, publication, result });
+  assert.deepEqual(seen, [[findingFingerprint(second)]]);
+});
+
+void test('conflict cleanup deletes only standalone bot waits for the original SHA', async () => {
+  const writer = new FakeVcsWriter();
+  const publisher = new GitLabPublisher({ writer, botUsername: 'mira' });
+  const notes = () => writer.listNotes(job.projectId, job.mrIid);
+  await publisher.waitForConflict(job);
+  const notice = (await notes())[0];
+  assert.ok(notice);
+  notice.author = 'mira';
+  assert.match(notice.body, /@mira review/);
+  await publisher.waitForConflict(job);
+  assert.equal((await notes()).length, 1);
+  const wait = `${SUMMARY_MARKER}\n<!-- mira:ack:${job.headSha}:wait -->\n\nwaiting`;
+  const bodies = [
+    notice.body,
+    wait,
+    notice.body,
+    wait,
+    notice.body,
+    notice.body,
+    `${SUMMARY_MARKER}\n\ncompleted`,
+    wait.replace('wait', 'green'),
+    wait.replace(job.headSha, 'another'),
+  ];
+  for (const [index, body] of bodies.entries()) {
+    const id = index + 1;
+    const note = { id, body, author: id === 3
+      ? 'alice'
+      : 'mira', system: id === 5 };
+    if (id !== notice.id)
+      writer.seedNote(job.projectId, job.mrIid, note);
+    const reply = { id: 10, body: 'please keep the thread', author: 'alice', system: false };
+    writer.seedDiscussion(job.projectId, job.mrIid, {
+      id: String(id),
+      notes: id === 4
+        ? [note, reply]
+        : [note],
+      resolved: false,
+      individualNote: id !== 6,
+    });
+  }
+  await new GitLabPublisher({ writer }).clearConflict(job);
+  assert.equal((await notes()).length, 9);
+  await publisher.clearConflict(job);
+  await publisher.clearConflict(job);
+  assert.deepEqual(
+    (await notes()).map((note) => note.id),
+    [3, 4, 5, 6, 7, 8, 9],
+  );
+  await publisher.publish({
+    job,
+    result: presenceAckResult('starting', 'green'),
+    afterConflict: true,
+  });
+  assert.equal((await notes()).find((note) => note.id === 4)?.body, wait);
+  assert.equal(
+    (await notes()).find((note) => note.id === 7)?.body,
+    `${SUMMARY_MARKER}\n\ncompleted`,
+  );
+});
+
+void test('CI progress edits the same wait, preserves copy and never resolves findings', async () => {
+  const writer = new FakeVcsWriter();
+  const publisher = new GitLabPublisher({ writer });
+  await publisher.publish({ job, result: sampleResult() });
+  const testJob = {
+    id: 1,
+    name: 'test',
+    status: 'running',
+    when: 'on_success',
+    allowFailure: false,
+  };
+  const snapshot = { description: '', jobs: [testJob, { ...testJob, id: 2 }] };
+  await publisher.publish({
+    job,
+    result: presenceAckResult('Жду CI', 'wait'),
+    readiness: readiness(snapshot),
+  });
+  testJob.status = 'success';
+  await publisher.publish({
+    job,
+    result: presenceAckResult('другая фраза', 'wait'),
+    readiness: readiness(snapshot),
+  });
+  const notes = await writer.listNotes(job.projectId, job.mrIid);
+  assert.equal(notes.length, 1);
+  assert.match(notes[0]?.body ?? '', /Жду CI[\s\S]+1 из 2/);
+  assert.doesNotMatch(notes[0]?.body ?? '', /Хочешь обсудить ревью/);
+  const discussions = await writer.listDiscussions(job.projectId, job.mrIid);
+  assert.ok(discussions.every((item) => !item.resolved));
+});
+
+void test('readiness changes affect only status and bot approval; one reminder per review', async () => {
+  const writer = new FakeVcsWriter();
+  const publisher = new GitLabPublisher({ writer, localeFor: () => 'en' });
+  const clean = { description: '', jobs: [], mergeStatus: 'mergeable', pipelineStatus: 'success' };
+  const conflict = readiness({ ...clean, hasConflicts: true });
+  const result = sampleResult({ verdict: 'ok', findings: [], summary: 'My code review' });
+  const reviewed = {
+    ...job,
+    verdict: result.verdict,
+    reviewedAt: '2026-12-24T00:00:00Z',
+    timedOut: false,
+  };
+  await publisher.publish({ job, result, readiness: conflict });
+  const notes = () => writer.listNotes(job.projectId, job.mrIid);
+  const body = async () => (await notes())[0]?.body ?? '';
+  assert.match(await body(), /Resolve conflicts/);
+  assert.doesNotMatch(await body(), /ok to merge/);
+  await publisher.refresh({ ...reviewed, last: conflict }, readiness(clean));
+  assert.match(await body(), /My code review[\s\S]+GitLab allows merging/);
+  assert.doesNotMatch(await body(), /Resolve conflicts/);
+  await publisher.refresh(
+    { ...reviewed, last: readiness(clean) },
+    readiness({ ...clean, pipelineStatus: 'failed' }),
+  );
+  assert.deepEqual(
+    writer.approvals.map((call) => call.action),
+    ['unapprove', 'approve', 'unapprove'],
+  );
+  const previous = { ...reviewed, last: readiness(clean) };
+  await publisher.outdated(previous, true);
+  await publisher.outdated(previous, true);
+  assert.equal((await notes()).length, 2);
+  assert.match((await notes())[1]?.body ?? '', /@mira review/);
+  assert.match(await body(), /earlier commit/);
+  assert.equal(writer.approvals.at(-1)?.action, 'unapprove');
+  await publisher.publish({
+    job: { ...job, headSha: 'next' },
+    result,
+    readiness: readiness(clean),
+    freshSummary: true,
+  });
+  await publisher.outdated(previous, true);
+  assert.equal(writer.approvals.at(-1)?.action, 'approve');
+  assert.equal((await notes()).length, 3);
+});
+
 void test('GitLabPublisher: summary and findings read like Mira, not a ticket dump', async () => {
   const writer = new FakeVcsWriter();
   const publisher = new GitLabPublisher({ writer });
@@ -84,6 +244,8 @@ void test('GitLabPublisher: summary and findings read like Mira, not a ticket du
   const summary = (await writer.listNotes(job.projectId, job.mrIid))[0]?.body ?? '';
   assert.ok(summary.includes('**Вердикт: есть риски**'));
   assert.ok(summary.includes('Нашла: **1 важное**'));
+  assert.ok(summary.includes('`@mira проверь моё исправление`'));
+  assert.ok(summary.includes('Без `@mira` я в разговор не вмешиваюсь'));
   assert.equal(summary.includes('critical'), false);
   assert.equal(summary.includes('[major · bug]'), false);
 
@@ -92,6 +254,22 @@ void test('GitLabPublisher: summary and findings read like Mira, not a ticket du
   assert.ok(body.includes('**Важно** · баг · `src/a.ts:10`'));
   assert.ok(body.includes('*Почему:* упадём на .id'));
   assert.ok(body.includes('*Как поправить:* верни earlier, если user нет'));
+  assert.ok(body.includes('`@mira как это исправить?`'));
+});
+
+void test('each finding invites a reply, with a neutral prompt for critical risks', async () => {
+  const writer = new FakeVcsWriter();
+  const publisher = new GitLabPublisher({ writer, localeFor: () => 'en' });
+  const findings = (['critical', 'major', 'minor'] as const).map((severity) =>
+    finding({ severity, category: 'bug', filePath: `${severity}.ts`, message: 'Unexpected null' }),
+  );
+  await publisher.publish({ job, result: sampleResult({ findings }) });
+  const discussions = await writer.listDiscussions(job.projectId, job.mrIid);
+  assert.equal(discussions.length, 3);
+  for (const discussion of discussions) assert.match(discussion.notes[0]?.body ?? '', /`@mira/);
+  const critical = discussions[0]?.notes[0]?.body ?? '';
+  assert.match(critical, /`@mira how can I reproduce this\?`/);
+  assert.doesNotMatch(critical, /💬/);
 });
 
 void test('GitLabPublisher: first publish creates summary note and finding discussions', async () => {
@@ -303,6 +481,7 @@ void test('GitLabPublisher: unavailable review is a playful note, not OK / 0 fin
   assert.ok(body.includes(SUMMARY_MARKER));
   assert.ok(body.includes('ключи меня предали'));
   assert.ok(body.includes('@mira review'));
+  assert.doesNotMatch(body, /Хочешь обсудить ревью/);
   assert.equal(body.includes('можно мержить'), false);
   assert.equal(body.includes('Нашла:'), false);
   assert.equal(body.includes('Что не доглядела'), false);
@@ -478,6 +657,7 @@ void test('GitLabPublisher: locale en uses the english chrome', async () => {
   const body = (await writer.listNotes(job.projectId, job.mrIid))[0]?.body ?? '';
   assert.ok(body.includes('## Review'));
   assert.ok(body.includes('**Verdict: ok to merge**'));
+  assert.ok(body.includes('`@mira check my fix`'));
   assert.equal(body.includes('Сделала ревью'), false);
 });
 

@@ -241,6 +241,18 @@ export class PostgresCommandLedger implements CommandLedger {
     return result.rows.map((row) => toRecord(row));
   }
 
+  async listActive(projectId: string, mrIid: number, limit: number): Promise<CommandRecord[]> {
+    await this.#ready();
+    const result = await this.#pool.query<CommandRow>(
+      `SELECT * FROM worker_command
+       WHERE project_id = $1 AND mr_iid = $2 AND status IN ('dispatched', 'retry-wait')
+       ORDER BY created_at
+       LIMIT $3`,
+      [projectId, mrIid, limit],
+    );
+    return result.rows.map((row) => toRecord(row));
+  }
+
   #ready(): Promise<void> {
     this.#migration ??= migratePostgres(this.#pool);
     return this.#migration;

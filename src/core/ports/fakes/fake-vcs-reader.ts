@@ -24,6 +24,11 @@ export class FakeVcsReader implements VcsReader {
     return Promise.resolve(mr);
   }
 
+  async getMrDescription(projectId: string, mrIid: number): Promise<string> {
+    const mr = await this.getMrContext(projectId, mrIid);
+    return mr.description;
+  }
+
   getDiffRefs(projectId: string, mrIid: number): Promise<DiffRefs | undefined> {
     this.requestedRefs.push({ projectId, mrIid });
     if (this.diffRefsFail)

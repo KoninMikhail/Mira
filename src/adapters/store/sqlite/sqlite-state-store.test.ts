@@ -51,6 +51,18 @@ void test('SqliteStateStore: seen flips only after record, per full key', async 
   store.close();
 });
 
+void test('SqliteStateStore: unignore removes the stored fingerprint', async () => {
+  const store = new SqliteStateStore({ path: ':memory:' });
+
+  await store.ignore('group/app', 7, 'fp-1');
+  await store.ignore('group/app', 7, 'fp-2');
+  await store.unignore('group/app', 7, 'fp-1');
+
+  assert.deepEqual([...(await store.ignored('group/app', 7))], ['fp-2']);
+
+  store.close();
+});
+
 void test('SqliteStateStore: double record with same data is idempotent', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'mira-sqlite-store-'));
   const dbPath = join(dir, 'state.db');

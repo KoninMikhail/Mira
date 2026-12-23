@@ -10,8 +10,14 @@ import { LogPublisher } from '../adapters/publisher/log/index.ts';
 import type { PendingDedup, RabbitConnectionLike } from '../adapters/queue/rabbit/index.ts';
 import { MemoryPendingDedup, PgPendingDedup, RabbitQueue } from '../adapters/queue/rabbit/index.ts';
 import type { PgPoolLike } from '../adapters/store/postgres/index.ts';
-import { PostgresStateStore } from '../adapters/store/postgres/index.ts';
+import {
+  migratePostgres,
+  PostgresCiWatch,
+  PostgresIntentMemory,
+  PostgresStateStore,
+} from '../adapters/store/postgres/index.ts';
 import { PostgresReviewStatusQuery } from '../adapters/store/postgres/operator-query.ts';
+import { PilotAnalytics } from '../adapters/store/postgres/pilot-analytics.ts';
 import { SqliteStateStore } from '../adapters/store/sqlite/index.ts';
 import { SqliteReviewStatusQuery } from '../adapters/store/sqlite/operator-query.ts';
 import type { MrDiffRefs } from '../adapters/vcs/gitlab/index.ts';
@@ -22,6 +28,7 @@ import {
   GitLabReader,
   GitLabWriter,
 } from '../adapters/vcs/gitlab/index.ts';
+import { readAnalyticsConfig } from '../config/analytics.ts';
 import { readExecutionSettings } from '../config/execution.ts';
 import {
   applyEnvFileIfPresent,
@@ -47,8 +54,11 @@ import {
  * repo access (🔑P2).
  */
 import type { Finding } from '../contracts/worker/index.ts';
-import { handleMrNote } from '../core/assistant/index.ts';
-import { CI_RETRY_MS } from '../core/ci/index.ts';
+import {
+  handleIntentResult,
+  handleMrNote,
+  type HandleMrNoteDeps,
+} from '../core/assistant/index.ts';
 import {
   createAssistantDispatch,
   createReviewDispatch,
@@ -60,7 +70,7 @@ import type { PolicyHarnessEditor } from '../core/operator/editor.ts';
 import { LivePolicySource } from '../core/operator/editor.ts';
 import {
   createResultHandler,
-  createReviewPipeline,
+  createQueuedReview,
   runCommandSweeper,
   runResultConsumer,
   runWorker,
@@ -77,10 +87,12 @@ import type {
 import type { Logger } from '../observability/index.ts';
 import { createLogger, createMetricRegistry, METRIC_NAMES } from '../observability/index.ts';
 import { isPresent } from '../shared/lib/guards/index.ts';
+import { webhookFacts } from './api/analytics/webhook-facts.ts';
 import { createOperatorMcpHandler } from './api/create-operator-mcp-handler.ts';
 import type { NoteWebhookEvent } from './api/index.ts';
 import { runApiServer } from './api/index.ts';
 import { type Role, parseRole } from './role.ts';
+import { runCiWatches } from './run-ci-watches.ts';
 import { openWorkerBridge } from './worker-bridge.ts';
 
 const REVIEW_KEY_VERSION = 'review.v5';
@@ -126,6 +138,7 @@ async function main(): Promise<void> {
   const loadedEnv = applyEnvFileIfPresent(envPath);
   const role: Role = parseRole(process.env['ROLE']);
   const config = loadConfig();
+  const analyticsConfig = readAnalyticsConfig();
   const logger = createLogger({ base: { service: 'mira', role } });
 
   if (loadedEnv)
@@ -159,18 +172,34 @@ async function main(): Promise<void> {
     logger.warn('execution.env_deprecated', { variable: 'MIRA_EXECUTION' });
   if (storeMode() !== 'postgres')
     throw new Error(`ROLE=${role} requires MIRA_STORE=postgres (worker command ledger)`);
-  const queue = await createQueue(logger);
-  const publisher = createPublisher(store, writer, logger, reader, policyFor, translator);
   const botUsername = await resolveBotUsername(reader, logger);
+  const pool = await createPgPool(databaseUrl());
+  await migratePostgres(pool);
+  const pilot = analyticsConfig
+    ? new PilotAnalytics(pool, analyticsConfig.projects)
+    : undefined;
+  await pilot?.initialize();
+  const queue = await createQueue(logger, pilot);
+  const publisher = createPublisher({
+    ...(pilot && { pilot }),
+    store,
+    writer,
+    logger,
+    reader,
+    policyFor,
+    translator,
+    botUsername,
+  });
   const publishReplies = (process.env['MIRA_PUBLISHER'] ?? 'log').trim().toLowerCase() === 'gitlab';
 
-  const ciRetryTimers = new Set<ReturnType<typeof setTimeout>>();
+  const watches = new PostgresCiWatch(pool);
+  const ciReader = new GitLabCiReader(gitlabClient);
   const clock = { now: () => new Date() };
   const bridge = await openWorkerBridge({
     settings: execution,
     rabbitUrl: requiredRabbitUrl(),
     prefix: process.env['MIRA_QUEUE_PREFIX']?.trim() || 'mira',
-    pool: await createPgPool(databaseUrl()),
+    pool,
     reader,
     gitlabBaseUrl: config.gitlab.baseUrl,
     policyConfigPath: process.env['MIRA_POLICY_CONFIG']?.trim() || undefined,
@@ -180,13 +209,29 @@ async function main(): Promise<void> {
 
   const controller = new AbortController();
   installShutdown(controller, queue, logger);
-  controller.signal.addEventListener('abort', () => {
-    for (const timer of ciRetryTimers) clearTimeout(timer);
-
-    ciRetryTimers.clear();
-  });
 
   const tasks: Array<Promise<void>> = [];
+  const statusQuery = await createStatusQuery();
+  const chat: HandleMrNoteDeps = {
+    enqueueReview: (job) => queue.enqueue(job),
+    ignoreStore: store,
+    reviewStatus: statusQuery,
+    commandLedger: bridge.ledger,
+    intentMemory: new PostgresIntentMemory(pool),
+    onIntentRoute: (source) => metrics.counter(METRIC_NAMES.intentRoutesTotal, { source }).inc(),
+    onIntentFeedback: (outcome) =>
+      metrics.counter(METRIC_NAMES.intentFeedbackTotal, { outcome }).inc(),
+    ciReader,
+    writer,
+    resolvePolicy: policyFor,
+    resolveModel: (projectId, policy) => bridge.selectRoute(projectId, policy).model,
+    translator,
+    publishReplies,
+    logger,
+    now: clock.now,
+    ...(botUsername && { botUsername }),
+    assistantDispatch: createAssistantDispatch({ dispatcher: bridge.dispatcher, logger, clock }),
+  };
 
   if (role === 'api') {
     logger.info('api.start', { port: healthPort() });
@@ -217,29 +262,26 @@ async function main(): Promise<void> {
         port: healthPort(),
         signal: controller.signal,
         secret: config.gitlab.webhookSecret,
+        ...(pilot
+          && analyticsConfig && {
+            analytics: { ...analyticsConfig, rows: pilot.rows.bind(pilot) },
+            onPilotWebhook: async (event, payload, eligible) => {
+              if (event.kind !== 'pipeline' && pilot.projects.includes(event.projectId))
+                await pilot.record(
+                  event.projectId,
+                  event.mrIid,
+                  webhookFacts(event, payload, eligible, botUsername, clock.now()),
+                );
+            },
+          }),
         policyFor,
+        onReadiness: (event) => watches.wake(event.projectId, event.mrIid, event.headSha),
         enqueue: (job: ReviewJob) => {
           void queue.enqueue(job);
         },
         onNote: (note: NoteWebhookEvent) => {
-          void handleMrNote(note, {
-            enqueueReview: (job: ReviewJob) => queue.enqueue(job),
-            ignoreStore: store,
-            writer,
-            resolvePolicy: policyFor,
-            resolveModel: (projectId, policy) => bridge.selectRoute(projectId, policy).model,
-            translator,
-            publishReplies,
-            logger,
-            now: () => new Date(),
-            ...(botUsername
-              ? { botUsername }
-              : {}),
-            assistantDispatch: createAssistantDispatch({
-              dispatcher: bridge.dispatcher,
-              logger,
-              clock: { now: () => new Date() },
-            }),
+          void handleMrNote(note, chat).catch(() => {
+            logger.error('chatops.note.failed', { project_id: note.projectId, mr_iid: note.mrIid });
           });
         },
         ...(autoWebhook
@@ -252,7 +294,7 @@ async function main(): Promise<void> {
         operatorMcp: createOperatorMcpHandler({
           adminToken: process.env['MIRA_ADMIN_TOKEN'] ?? '',
           deps: {
-            status: await createStatusQuery(),
+            status: statusQuery,
             editor,
             livePolicy,
             secrets: () => secrets.status(),
@@ -265,7 +307,7 @@ async function main(): Promise<void> {
   if (role === 'orchestrator') {
     logger.info('worker.start', { concurrency: concurrency() });
 
-    const handle = createReviewPipeline({
+    const pipelineDeps = {
       resolvePolicy: policyFor,
       publisher,
       store,
@@ -274,21 +316,17 @@ async function main(): Promise<void> {
       translator,
       promptVersion: REVIEW_KEY_VERSION,
       partitionVersion: PARTITION_VERSION,
-      ciReader: new GitLabCiReader(gitlabClient),
+      ciReader,
+      watches,
       writer,
       publishReplies,
-      onWaiting: (job) => {
-        const timer = setTimeout(() => {
-          ciRetryTimers.delete(timer);
-          void queue.enqueue(job);
-        }, CI_RETRY_MS);
-        ciRetryTimers.add(timer);
-      },
       dispatch: createReviewDispatch({ dispatcher: bridge.dispatcher }),
       hooks: {
         onReviewStart: () => metrics.counter(METRIC_NAMES.reviewsTotal).inc(),
       },
-    });
+    };
+    const handle = createQueuedReview(pipelineDeps);
+    tasks.push(runCiWatches(pipelineDeps, controller.signal));
 
     tasks.push(
       runWorker({
@@ -301,6 +339,9 @@ async function main(): Promise<void> {
     );
 
     const resultHandler = createResultHandler({
+      onIntent: (record, output) => handleIntentResult(record, output, chat),
+      ...(publishReplies && { watches }),
+      ciReader,
       ledger: bridge.ledger,
       reader,
       publisher,
@@ -362,14 +403,17 @@ function requiredRabbitUrl(): string {
  * publishes real, idempotent reviews under the bot account — keep it off until
  * the bot has write access to pilot repos (🔑P2).
  */
-function createPublisher(
-  store: IgnoreStore,
-  writer: GitLabWriter,
-  logger: Logger,
-  reader: GitLabReader,
-  policyFor: (projectId: string) => ProjectPolicy,
-  translator: Translator,
-): Publisher {
+function createPublisher(options: {
+  pilot?: PilotAnalytics;
+  store: IgnoreStore;
+  writer: GitLabWriter;
+  logger: Logger;
+  reader: GitLabReader;
+  policyFor: (projectId: string) => ProjectPolicy;
+  translator: Translator;
+  botUsername: string | undefined;
+}): Publisher {
+  const { store, writer, logger, reader, policyFor, translator, botUsername } = options;
   const mode = (process.env['MIRA_PUBLISHER'] ?? 'log').trim().toLowerCase();
 
   if (mode === 'gitlab') {
@@ -377,6 +421,18 @@ function createPublisher(
 
     return new GitLabPublisher({
       writer,
+      ...(options.pilot && {
+        onPublished: async (job, publication, fingerprints) => {
+          const at = new Date().toISOString();
+          await options.pilot?.record(job.projectId, job.mrIid, [
+            { kind: publication.automatic
+              ? 'auto'
+              : 'explicit', key: publication.id, at },
+            ...fingerprints.map((key) => ({ kind: 'finding' as const, key, at })),
+          ]);
+        },
+      }),
+      ...(botUsername && { botUsername }),
       ignoreStore: store,
       logger,
       resolvePosition: makeResolvePosition(reader, logger),
@@ -510,7 +566,7 @@ async function createStatusQuery(): Promise<SqliteReviewStatusQuery | PostgresRe
  * Build the job queue. RabbitMQ is the only queue (`MIRA_QUEUE=rabbit`, the
  * default) and needs `RABBIT_URL`. The worker acks after a successful review.
  */
-async function createQueue(logger: Logger): Promise<AppQueue> {
+async function createQueue(logger: Logger, pilot?: PilotAnalytics): Promise<AppQueue> {
   const mode = (process.env['MIRA_QUEUE'] ?? 'rabbit').trim().toLowerCase();
 
   if (mode !== 'rabbit')
@@ -528,7 +584,18 @@ async function createQueue(logger: Logger): Promise<AppQueue> {
 
   logger.info('queue.rabbit', { queue: queueName });
 
-  return RabbitQueue.open({ connection, queueName, dedup });
+  return RabbitQueue.open({
+    connection,
+    queueName,
+    dedup,
+    ...(pilot && {
+      observer: {
+        observes: (project) => pilot.projects.includes(project),
+        record: pilot.recordQueue.bind(pilot),
+        unavailable: (project) => logger.warn('analytics.queue.unavailable', { project }),
+      },
+    }),
+  });
 }
 
 /**

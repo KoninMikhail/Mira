@@ -10,6 +10,7 @@ export { isMiraReply } from './is-mira-reply.ts';
 export { isMiraStatus } from './is-mira-status.ts';
 export { REPLY_MARKER } from './markers.ts';
 export { mentionsMira } from './mentions-mira.ts';
+export { miraRequest } from './mira-request.ts';
 export { miraThreadKind } from './mira-thread-kind.ts';
 export { modelFamilyLabel } from './model-family-label.ts';
 export { parseChatOps } from './parse-chat-ops.ts';

@@ -1,3 +1,5 @@
+export { CHAT_INTENTS, CHAT_CONTEXTS, isAnswerIntent } from './chat-intents.ts';
+export type { ChatIntent, ChatContext, IntentRouting, IntentDecision } from './chat-intents.ts';
 export { ContractError } from './contract-error.ts';
 export type { ContractErrorCode } from './contract-error.ts';
 export {
