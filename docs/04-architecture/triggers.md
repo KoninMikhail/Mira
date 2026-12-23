@@ -138,6 +138,39 @@ first visible mention addresses the request. Commands take priority in any
 discussion. `help`, `status`, and `describe` must be the whole request:
 `@mira help me understand this retry` goes to the assistant.
 
+### Natural requests
+
+See [ADR 005](adr/005-confirmed-intent-routing.md). On live publication, after
+shortcuts, an addressed note with a known author, note ID, discussion and head
+can select an action. For example, `@mira take another look` can start a review,
+`@mira polish the description` can update the MR, and `@mira what failed in CI?`
+reads current jobs without sending traces to the classifier. The status note is
+edited in place. Dry runs and incomplete identities retain ordinary chat.
+
+Core ranks up to 500 recent examples from the same project and context
+(`mr`, `summary`, `finding`, `thread`) by cosine similarity of word/concept
+sets. Only matching ordered concepts with unopposed positive feedback skip
+classification. Up to eight confirmed examples help the worker interpret new
+phrases. Core validates the proposed action; the worker cannot supply targets.
+The classifier is not the model call that answers a code question.
+
+For ambiguous actions, answer the bot's question with `@mira yes` or `@mira no`
+within ten minutes. Only the next addressed turn from that participant in the
+same MR, discussion and head can confirm. A natural-language mute or unmute
+always needs confirmation and a finding authored by the configured bot.
+The fingerprint comes from that finding. Explicit shortcuts remain available.
+
+`@mira correct` / `@mira wrong` give feedback after a completed interpretation;
+they do not repeat or undo it. A rejected or conflicting mapping is no longer
+eligible for automatic reuse. `chat_intent_turn` stores a hashed author key,
+scope, cursor and temporary proposal. Expired rows are swept on subsequent
+traffic after a day. `chat_intent_example` stores normalized short phrases,
+intent and feedback counts, not author IDs or threads. Links, handles, code
+punctuation and common credential labels are excluded; plain text may still
+contain personal information. Treat examples as project data. To forget a
+mapping, delete its rows for the project, context and phrase. Monitor
+`intent.lookup`, `intent.decision`, `intent.feedback` without logging phrases.
+
 ### Dialogue (→ assistant, not a `ReviewJob`)
 
 | Signal | Channel | Action |
@@ -156,7 +189,7 @@ approval or enqueue a review. To force another review, use `@mira review`.
 The worker uses the pack's [assistant prompt](../03-reference/harness.md).
 Core publishes the result with `<!-- mira:reply -->`. Dry-run
 (`MIRA_PUBLISHER=log`): engine + log, no POST. Out of scope: `@mira kill`.
-Editing the description is the rewrite-description command.
+Description changes use the same rewrite-description handler as `@mira describe`.
 
 On a live GitLab publish, core first posts a playful status note in the same
 thread (`<!-- mira:status -->`): queued, connecting to the model family

@@ -87,6 +87,32 @@ CREATE TABLE IF NOT EXISTS mr_ci_watch (
   PRIMARY KEY (project_id, mr_iid, kind)
 )`;
 
+const INTENT_EXAMPLES_DDL = `
+CREATE TABLE IF NOT EXISTS chat_intent_example (
+  project_id text NOT NULL,
+  context text NOT NULL,
+  phrase varchar(120) NOT NULL,
+  intent text NOT NULL,
+  confirmed integer NOT NULL DEFAULT 0,
+  rejected integer NOT NULL DEFAULT 0,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (project_id, context, phrase, intent)
+)`;
+
+const INTENT_TURN_DDL = `
+CREATE TABLE IF NOT EXISTS chat_intent_turn (
+  project_id text NOT NULL,
+  mr_iid integer NOT NULL,
+  discussion_id text NOT NULL,
+  author_key text NOT NULL,
+  head_sha text NOT NULL,
+  last_note bigint NOT NULL,
+  proposed_for bigint,
+  proposal jsonb,
+  expires_at timestamptz NOT NULL,
+  PRIMARY KEY (project_id, mr_iid, discussion_id, author_key)
+)`;
+
 /** Apply idempotent schema migrations via `pool`. */
 export async function migratePostgres(pool: PgPoolLike): Promise<void> {
   await pool.query(MR_REVIEW_DDL);
@@ -100,4 +126,9 @@ export async function migratePostgres(pool: PgPoolLike): Promise<void> {
   // typed-delivery was removed (core cleanup Phase 3); drop its leftover table idempotently.
   await pool.query('DROP INDEX IF EXISTS typed_delivery_one_pending_auto');
   await pool.query('DROP TABLE IF EXISTS typed_delivery_request');
+  await pool.query(INTENT_EXAMPLES_DDL);
+  await pool.query(INTENT_TURN_DDL);
+  await pool.query(
+    'CREATE INDEX IF NOT EXISTS chat_intent_turn_expiry ON chat_intent_turn (expires_at)',
+  );
 }

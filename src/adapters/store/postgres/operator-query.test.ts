@@ -63,7 +63,7 @@ void test('PostgresReviewStatusQuery: migrates once, then lists with clamped lim
   assert.match(queries[2]?.text ?? '', /CREATE TABLE IF NOT EXISTS mr_ignore/);
   assert.match(queries[3]?.text ?? '', /CREATE TABLE IF NOT EXISTS worker_command/);
   assert.match(queries[6]?.text ?? '', /CREATE TABLE IF NOT EXISTS mr_ci_watch/);
-  assert.equal(queries.filter((item) => item.text.includes('CREATE TABLE')).length, 5);
+  assert.equal(queries.filter((item) => item.text.includes('CREATE TABLE')).length, 7);
 
   const reviewSelects = queries.filter((item) => item.text.includes('FROM mr_review r'));
   assert.equal(reviewSelects.length, 4);

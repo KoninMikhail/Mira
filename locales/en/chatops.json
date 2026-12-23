@@ -2,7 +2,28 @@
   "modelFallback": "the model",
   "rewriteChanged": "The MR description changed while I was drafting. I kept the latest version. Run `@mira describe` again to update it.",
   "rewriteIncomplete": "My draft lost or changed a link, issue reference or checklist item. I kept the original description. You can retry with `@mira describe`.",
-  "help": "💬 Tag me with `@mira` in any discussion on this MR. Try `@mira why could this be null?` or `@mira show me an example`. To check one fix, reply to the finding with `@mira check my fix`.\n\nTag me for each question. Without `@mira` I stay out of the conversation, even in my own threads.\n\nMira commands in this MR:\n- `@mira review` — review the current commit; `--full` for a full pass\n- `@mira describe` — rewrite the MR description\n- `@mira ignore <fingerprint>` — hide a finding\n- `@mira unignore <fingerprint>` — show a hidden finding again\n- `@mira status` — what is running and when the last review ran\n- `@mira help` — this list",
+  "help": "💬 Ask in your own words: `@mira what failed in CI?`, `@mira polish the description` or `@mira take another look`. On a finding, try `@mira why is this risky?` or `@mira check my fix`.\n\nI stay out unless you tag me with `@mira`. If I misunderstood, reply `@mira wrong`. Reply `@mira correct` to help me remember a short phrase for this project.\n\nShortcuts: `@mira review` (or `--full`), `@mira describe`, `@mira status`, `@mira ignore <fingerprint>`, `@mira unignore <fingerprint>`, `@mira help`.",
+  "intent": {
+    "routing": "Let me check the context. I’ll reply here.",
+    "confirm": "Reply in this thread with `@mira yes` or `@mira no` within 10 minutes.",
+    "ask": {
+      "review": "Run another review of this MR?",
+      "full_review": "Review the entire MR from scratch?",
+      "describe": "Update the MR description directly in GitLab?",
+      "ignore": "Hide this finding from future reviews of this MR?",
+      "unignore": "Show this finding in future reviews of this MR again?",
+      "status": "Show what I’m reviewing now?",
+      "pipeline_status": "Check the latest CI results?",
+      "help": "Show what I can do?"
+    },
+    "expired": "There is nothing to confirm here. Please repeat the request with `@mira`.",
+    "clarify": "I left things as they were. Tag me with `@mira` and tell me what to change or explain.",
+    "findingOnly": "Which finding do you mean? Please tag me directly under it.",
+    "cancelled": "Got it. I won’t do that.",
+    "rejected": "Thanks for correcting me. I haven’t undone any completed action.",
+    "learned": "Thanks! I’ll remember that phrasing for this project.",
+    "thanks": "Thanks for clarifying!"
+  },
   "queued": {
     "reply": [
       "Got the tag. You are queued; I am calling {{model}} and already putting the kettle on for the answer.",

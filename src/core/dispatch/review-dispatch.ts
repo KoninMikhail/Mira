@@ -38,7 +38,9 @@ export function createReviewDispatch(deps: { dispatcher: CommandDispatcher }): R
       policy: input.policy,
       payload: {
         trigger: input.job.trigger,
-        mode: 'standard',
+        mode: input.job.full
+          ? 'full'
+          : 'standard',
         ...(isPresent(ci)
           ? { ci }
           : {}),

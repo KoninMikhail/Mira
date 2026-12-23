@@ -52,7 +52,7 @@ export function classifyNote(input: ClassifyNoteInput): NoteIntent {
     return { kind: 'command', command };
 
   // Malformed controls and playful non-requests do not need a checkout.
-  if (/^(?:un)?ignore(?:\s|$)|^\/[\w-]+(?:\s|$)|^(?:танцуй|dance)[!.]*$/iu.test(request))
+  if (/^(?:un)?ignore(?:\s+…)?$|^\/[\w-]+(?:\s|$)|^(?:танцуй|dance)[!.]*$/iu.test(request))
     return { kind: 'unknown' };
 
   if (input.discussion && !input.discussion.individualNote)

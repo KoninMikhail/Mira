@@ -63,6 +63,7 @@ models:
 | `prompts/review.md` | Review prompt template; the diff and repository rules are appended after it |
 | `prompts/review-agent.md` | Optional. Required after inheritance when `review.mode` is `agent`. The built-in `default` pack ships it |
 | `prompts/assistant.md` | Describe and reply prompt template |
+| `prompts/intent.md` | Optional. Classify an addressed request using a bounded history and project examples. No diff, workspace or MCP tools in this call |
 
 A file may come from the pack or from any pack it extends. Every pack must end up with all six, none empty. System files are trimmed.
 
@@ -88,6 +89,11 @@ A file may come from the pack or from any pack it extends. Every pack must end u
 | `chat.thread` | assistant | `- **mira**` or `- **user (@<author>)**` blocks separated by a blank line. Empty thread: `(empty — first message in this conversation)`. Missing author: `unknown` |
 
 ### Conversation
+
+For [natural requests](../04-architecture/triggers.md#natural-requests), the
+routed model first returns a JSON intent and mode. Missing classifier prompts
+or malformed decisions fall back to ordinary replies. A confirmed phrase can
+skip this call without skipping the actual review, rewrite or code answer.
 
 For `root` and `thread`, answer only the addressed question. Treat earlier
 turns as context, not new requests. For a fix check, compare the specific

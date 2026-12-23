@@ -95,10 +95,13 @@ void test('PostgresCommandLedger: migrates once, then selects', async () => {
   assert.match(queries[7]?.text ?? '', /CREATE INDEX IF NOT EXISTS mr_ci_watch_due/);
   assert.match(queries[8]?.text ?? '', /DROP INDEX IF EXISTS typed_delivery_one_pending_auto/);
   assert.match(queries[9]?.text ?? '', /DROP TABLE IF EXISTS typed_delivery_request/);
-  assert.match(queries[10]?.text ?? '', /SELECT \* FROM worker_command WHERE command_id = \$1/);
-  assert.match(queries[11]?.text ?? '', /SELECT \* FROM worker_command WHERE command_id = \$1/);
-  assert.equal(queries.filter((query) => query.text.includes('CREATE TABLE')).length, 5);
-  assert.equal(queries.filter((query) => query.text.includes('CREATE INDEX')).length, 3);
+  assert.match(queries[10]?.text ?? '', /CREATE TABLE IF NOT EXISTS chat_intent_example/);
+  assert.match(queries[11]?.text ?? '', /CREATE TABLE IF NOT EXISTS chat_intent_turn/);
+  assert.match(queries[12]?.text ?? '', /CREATE INDEX IF NOT EXISTS chat_intent_turn_expiry/);
+  assert.match(queries[13]?.text ?? '', /SELECT \* FROM worker_command WHERE command_id = \$1/);
+  assert.match(queries[14]?.text ?? '', /SELECT \* FROM worker_command WHERE command_id = \$1/);
+  assert.equal(queries.filter((query) => query.text.includes('CREATE TABLE')).length, 7);
+  assert.equal(queries.filter((query) => query.text.includes('CREATE INDEX')).length, 4);
 });
 
 void test('PostgresCommandLedger: maps Date columns and omits null optionals', async () => {

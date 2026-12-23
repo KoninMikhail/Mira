@@ -12,6 +12,22 @@ import { promptMrView } from '../../worker/shared/index.ts';
 
 const BUILTIN_DIR = path.resolve('harness');
 
+test('API, CLI and example packs use the same intent classifier', async () => {
+  const pack = buildHarnessCatalog(await readHarnessTree(BUILTIN_DIR)).forModel('any-model');
+  const classifier = pack.files['prompts/intent.md'];
+  assert.ok(classifier?.includes('pipeline_status'));
+  for (const dir of [
+    'deploy/cli-workers/claude',
+    'deploy/cli-workers/codex',
+    'deploy/cli-workers/cursor',
+    'deploy/cli-workers/opencode',
+    'examples/cli-claude-code',
+  ]) {
+    const catalog = buildHarnessCatalog(await readHarnessTree(path.resolve(dir, 'harness')));
+    assert.equal(catalog.forModel('any-model').files['prompts/intent.md'], classifier);
+  }
+});
+
 test('a targeted fix check gets the thread, current SHA and limits on side effects', async () => {
   const pack = buildHarnessCatalog(await readHarnessTree(BUILTIN_DIR)).forModel('any-model');
   const view = promptMrView(sampleReplyCommand(), undefined);

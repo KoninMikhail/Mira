@@ -124,6 +124,15 @@ export function sampleReplyCommand(): ReplyCommand {
   };
 }
 
+export function sampleRoutedReply(): ReplyCommand {
+  const command = sampleReplyCommand();
+  command.payload.routing = {
+    context: 'finding',
+    examples: [{ phrase: 'check the fix', intent: 'check_fix' }],
+  };
+  return command;
+}
+
 export function sampleReviewResult(): ReviewWorkerResult {
   return {
     schemaVersion: 2,

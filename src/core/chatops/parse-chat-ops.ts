@@ -1,7 +1,7 @@
 /**
  * Pure parser for `@mira` ChatOps commands in MR note bodies (docs/04-architecture/triggers.md).
  *
- * Routing stays a deterministic whitelist: no LLM intent classifier.
+ * Explicit shortcuts take precedence over learned or model-selected intents.
  * Review and rewrite-description accept a small set of natural-language aliases.
  */
 import { miraRequest } from './mira-request.ts';
@@ -49,6 +49,13 @@ export function parseRequestCommand(afterMention: string): ChatOpsCommand | unde
   if (first === 'unignore')
     return parseFingerprintCommand('unignore', tokens);
 
+  // Do not mistake a question or a refusal for an imperative shortcut.
+  const scheduledRequest = /^review\s+when\s+ready\?(?:\r?\n|$)/iu.test(afterMention);
+  const question = afterMention.includes('?') && !scheduledRequest;
+  const negated = /(?:^|\s)(?:не|нет|not|never|don't|no)(?:\s|[,.!]|$)/iu.test(afterMention);
+  if (question || negated)
+    return undefined;
+
   if (tokens.length === 1) {
     const keyword = stripTokenPunctuation(first);
 
@@ -62,8 +69,11 @@ export function parseRequestCommand(afterMention: string): ChatOpsCommand | unde
       return { kind: 'rewrite-description' };
   }
 
-  if (isReviewCommand(first, lowered))
-    return { kind: 'review', full: lowered.includes('--full') };
+  if (scheduledRequest || isReviewCommand(first, lowered))
+    return {
+      kind: 'review',
+      full: lowered.some((word) => ['--full', 'full', 'полное', 'целиком'].includes(word)),
+    };
 
   if (REWRITE_DESCRIPTION.test(afterMention))
     return { kind: 'rewrite-description' };
@@ -74,25 +84,18 @@ export function parseRequestCommand(afterMention: string): ChatOpsCommand | unde
 function isReviewCommand(first: string, lowered: string[]): boolean {
   const normalizedFirst = stripTokenPunctuation(first);
 
-  if (normalizedFirst === 'review' || normalizedFirst === 'ревью')
-    return true;
-
-  if (first === '--full')
-    return lowered.some((token) => {
-      const normalized = stripTokenPunctuation(token);
-      return normalized === 'review' || normalized === 'ревью';
-    });
-
-  if (!REVIEW_REQUEST.test(normalizedFirst))
+  const words = lowered.map(stripTokenPunctuation).filter((word) => word !== '--full');
+  const verb = words.findIndex((word) => word === 'review' || word === 'ревью');
+  if (verb < 0)
     return false;
-  for (const token of lowered.slice(1)) {
-    const word = stripTokenPunctuation(token);
-    if (word === 'ревью' || word === 'review')
-      return true;
-    if (!REVIEW_MODIFIER.test(word))
-      return false;
-  }
-  return false;
+  const direct = verb === 0 || REVIEW_REQUEST.test(normalizedFirst);
+  const modifiers = words.slice(1, verb).every((word) => REVIEW_MODIFIER.test(word));
+  const tail = words
+    .slice(verb + 1)
+    .every((word) =>
+      /^(?:again|please|full|заново|снова|целиком|еще|ещё|раз|пожалуйста)$/u.test(word),
+    );
+  return direct && modifiers && tail;
 }
 
 function stripTokenPunctuation(token: string): string {

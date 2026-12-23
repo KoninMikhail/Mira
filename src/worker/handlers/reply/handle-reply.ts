@@ -2,10 +2,12 @@
  * Reply command handler. Returns the trimmed model text.
  * Core adds REPLY_MARKER and posts the note; this handler never writes to GitLab.
  */
-import type { ReplyOutput } from '../../../contracts/worker/index.ts';
+import { isAnswerIntent, type ReplyOutput } from '../../../contracts/worker/index.ts';
 import { isPresent } from '../../../shared/lib/guards/index.ts';
 import { HandlerFailure, type HandlerOutput, type KindHandler } from '../../runtime/index.ts';
+import { sumUsage } from '../../shared/index.ts';
 import { runAssistant } from '../run-assistant.ts';
+import { classifyRequest } from './classify-request.ts';
 import { formatCiSection } from './format-ci-section.ts';
 
 export function createReplyHandler(): KindHandler<'reply'> {
@@ -14,6 +16,16 @@ export function createReplyHandler(): KindHandler<'reply'> {
     needsWorkspace: true,
     async handle(ctx): Promise<HandlerOutput<ReplyOutput>> {
       const { payload } = ctx.command;
+      const classification = await classifyRequest(ctx);
+      const { decision } = classification;
+      if (decision && !isAnswerIntent(decision.intent))
+        return {
+          // Older consumers only know body. Never claim that a tool already ran.
+          output: { body: '`@mira help`', decision },
+          degradations: [],
+          harnessRevision: ctx.harness.revision,
+          ...(classification.usage && { usage: classification.usage }),
+        };
       const result = await runAssistant(
         ctx,
         {
@@ -32,13 +44,14 @@ export function createReplyHandler(): KindHandler<'reply'> {
         });
 
       const returned: HandlerOutput<ReplyOutput> = {
-        output: { body: result.text },
+        output: { body: result.text, ...(decision && { decision }) },
         degradations: [],
         harnessRevision: result.harnessRevision,
       };
 
-      if (isPresent(result.usage))
-        returned.usage = result.usage;
+      const usage = sumUsage(classification.usage, result.usage);
+      if (isPresent(usage))
+        returned.usage = usage;
 
       return returned;
     },

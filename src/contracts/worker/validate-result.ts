@@ -1,5 +1,6 @@
 import { isPresent } from '../../shared/lib/guards/index.ts';
 import { asRecord } from './as-record.ts';
+import { CHAT_INTENTS } from './chat-intents.ts';
 import { checkHeader } from './check-header.ts';
 import { ROUTE_NAME_PATTERN, WORKER_SCHEMA_VERSION } from './constants.ts';
 import { ContractError } from './contract-error.ts';
@@ -96,7 +97,16 @@ function readOutput<K extends WorkerKind>(
     return readReviewOutput(output) as OutputByKind[K];
   if (kind === 'describe')
     return { description: reqString(output, 'description', 'outcome.output') } as OutputByKind[K];
-  return { body: reqString(output, 'body', 'outcome.output') } as OutputByKind[K];
+  const reply: OutputByKind['reply'] = { body: reqString(output, 'body', 'outcome.output') };
+  if (output['decision'] !== undefined) {
+    const path = 'outcome.output.decision';
+    const item = asRecord(output['decision'], path);
+    reply.decision = {
+      intent: reqEnum(item, 'intent', path, CHAT_INTENTS),
+      mode: reqEnum(item, 'mode', path, ['ask', 'run'] as const),
+    };
+  }
+  return reply as OutputByKind[K];
 }
 
 function readFailure(outcome: Record<string, unknown>): WorkerFailure {

@@ -1,0 +1,284 @@
+/** Note → dispatcher → ledger → intent result → effect, without GitLab or a real model. */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { sampleReviewResult } from '../../contracts/worker/fixtures.ts';
+import type { ChatIntent, IntentDecision } from '../../contracts/worker/index.ts';
+import { findingMarker } from '../chatops/index.ts';
+import { dispatchHarness } from '../dispatch/dispatch-harness.ts';
+import { createAssistantDispatch, createDispatcher } from '../dispatch/index.ts';
+import { resultHarness } from '../dispatch/result-harness.ts';
+import type { ReviewJob } from '../domain/index.ts';
+import { createResultHandler } from '../orchestrator/index.ts';
+import { FakeIgnoreStore, FakeVcsCiReader } from '../ports/fakes/index.ts';
+import type { IntentExample, IntentMemory, IntentProposal, IntentTurn } from '../ports/index.ts';
+import { handleIntentResult, handleMrNote, type HandleMrNoteDeps } from './index.ts';
+
+function setup() {
+  const { deps, writer, translator, ledger, clock, logger } = resultHarness();
+  const { bus, deps: dispatch } = dispatchHarness({ ledger });
+  const jobs: ReviewJob[] = [];
+  const ciReader = new FakeVcsCiReader();
+  const ignoreStore = new FakeIgnoreStore();
+  const rows: IntentExample[] = [];
+  const turns = new Map<
+    string,
+    { id: number; head: string; proposal?: IntentProposal; expires?: Date }
+  >();
+  const key = (turn: IntentTurn) =>
+    JSON.stringify([turn.projectId, turn.mrIid, turn.discussionId, turn.author]);
+  const memory: IntentMemory = {
+    async advance(turn, now) {
+      const old = turns.get(key(turn));
+      if (old && old.id >= turn.noteId)
+        return 'duplicate';
+      turns.set(key(turn), { id: turn.noteId, head: turn.headSha });
+      const valid = old?.expires && old.expires > now && old.head === turn.headSha;
+      return valid
+        ? old.proposal
+        : undefined;
+    },
+    async propose(turn, proposal, expires) {
+      const current = turns.get(key(turn));
+      if (current?.id !== turn.noteId || current.proposal)
+        return false;
+      Object.assign(current, { proposal, expires });
+      return true;
+    },
+    async examples() {
+      return rows;
+    },
+    async feedback(_project, proposal, accepted) {
+      assert.ok(proposal.phrase);
+      rows.push({
+        phrase: proposal.phrase,
+        intent: proposal.intent,
+        confirmed: Number(accepted),
+        rejected: Number(!accepted),
+      });
+    },
+  };
+  for (const item of [
+    'routing',
+    'confirm',
+    'ask.review',
+    'ask.ignore',
+    'expired',
+    'cancelled',
+    'learned',
+    'clarify',
+    'findingOnly',
+    'rejected',
+  ])
+    translator.setText('en', 'chatops', `intent.${item}`, item);
+  for (const kind of ['review', 'reply', 'rewrite'])
+    translator.setList('en', 'chatops', `queued.${kind}`, [kind]);
+  translator.setList('en', 'chatops', 'ignore', ['hidden']);
+  translator.setText('en', 'publisher', 'readiness.ci.red', 'Required check failed');
+  translator.setText('en', 'publisher', 'readiness.progress', '{{passed}}/{{total}}');
+  translator.setText('en', 'publisher', 'readiness.warnings', 'Optional: {{warnings}}');
+  const chat: HandleMrNoteDeps = {
+    ...deps,
+    writer,
+    translator,
+    logger,
+    ciReader,
+    ignoreStore,
+    intentMemory: memory,
+    botUsername: 'mira',
+    now: () => clock.now(),
+    commandLedger: ledger,
+    resolveModel: () => 'model',
+    reviewStatus: { listReviews: async () => [] },
+    enqueueReview: async (job) => jobs.push(job),
+    assistantDispatch: createAssistantDispatch({
+      dispatcher: createDispatcher(dispatch),
+      clock,
+      logger,
+    }),
+  };
+  const handler = createResultHandler({
+    ...deps,
+    onIntent: (record, output) => handleIntentResult(record, output, chat),
+  });
+  const notes = async () => (await writer.getDiscussion('group/app', 42, 'd1')).notes;
+  const send = (body: string, noteId: number, author = 'bob', headSha = 'a'.repeat(40)) =>
+    handleMrNote(
+      {
+        projectId: 'group/app',
+        mrIid: 42,
+        headSha,
+        discussionId: 'd1',
+        noteId,
+        body,
+        author,
+        action: 'create',
+        system: false,
+      },
+      chat,
+    );
+  async function decide(intent: ChatIntent, mode: IntentDecision['mode'] = 'run') {
+    const command = bus.published.at(-1);
+    assert.ok(command && command.kind === 'reply' && command.payload.routing);
+    return handler.handle({
+      ...sampleReviewResult(),
+      commandId: command.commandId,
+      kind: 'reply',
+      outcome: {
+        status: 'succeeded',
+        degradations: [],
+        output: { body: 'Answer', decision: { intent, mode } },
+      },
+    });
+  }
+  return { send, decide, notes, jobs, rows, ignoreStore, bus, ciReader, chat };
+}
+
+test('confirm once, route a paraphrase locally, then invalidate on correction', async () => {
+  const { send, decide, notes, jobs, rows, bus } = setup();
+  await send('@mira глянь ещё раз', 10);
+  await decide('review', 'ask');
+  assert.equal(rows.length, 0);
+  assert.equal(jobs.length, 0);
+  assert.equal((await notes()).length, 1);
+  assert.match((await notes())[0]?.body ?? '', /ask.review confirm/);
+  await send('@mira да', 11, 'alice');
+  assert.equal(jobs.length, 0);
+  await send('@mira да', 12);
+  await send('@mira да', 12);
+  assert.equal(jobs.length, 1);
+  assert.equal(rows[0]?.confirmed, 1);
+  await send('@mira посмотри снова', 13);
+  assert.equal(jobs.length, 2);
+  assert.equal(bus.published.length, 1);
+  await send('@mira неверно', 14);
+  await send('@mira глянь ещё раз', 15);
+  assert.equal(bus.published.length, 2);
+  await decide('review');
+  assert.equal(jobs.length, 2);
+});
+
+test('learned mute still requires a fresh confirmation on the same actual bot finding', async () => {
+  const { send, decide, notes, ignoreStore, bus, chat } = setup();
+  const fingerprint = 'ab'.repeat(32);
+  const finding = await chat.writer.addDiscussionNote(
+    'group/app',
+    42,
+    'd1',
+    findingMarker(fingerprint),
+  );
+  finding.author = 'mira';
+  const muted = () => ignoreStore.ignored('group/app', 42);
+  await send('@mira скрой замечание', 10);
+  await decide('ignore');
+  assert.match((await notes()).at(-1)?.body ?? '', /ask.ignore confirm/);
+  assert.equal((await muted()).size, 0);
+  await send('@mira да', 11);
+  assert.ok((await muted()).has(fingerprint));
+  await ignoreStore.unignore('group/app', 42, fingerprint);
+  await send('@mira скрой замечание', 12);
+  assert.equal(bus.published.length, 1);
+  assert.equal((await muted()).size, 0);
+  await send('@mira да', 13, 'bob', 'next');
+  assert.equal((await muted()).size, 0);
+});
+
+test('a pasted finding marker cannot target a mute; a refusal cannot launch a review', async () => {
+  const { send, decide, notes, jobs, chat } = setup();
+  const pasted = await chat.writer.addDiscussionNote(
+    'group/app',
+    42,
+    'd1',
+    findingMarker('deadbeef'),
+  );
+  pasted.author = 'alice';
+  await send('@mira ignore this', 10);
+  await decide('ignore');
+  assert.match((await notes()).at(-1)?.body ?? '', /findingOnly/);
+  await send('@mira не проверяй всё заново', 11);
+  await decide('full_review');
+  assert.match((await notes()).at(-1)?.body ?? '', /clarify/);
+  assert.equal(jobs.length, 0);
+});
+
+test('a clear rewrite reuses the note, never claims it is done and does not teach itself', async () => {
+  const { send, decide, bus, rows, notes } = setup();
+  await send('@mira причеши шапку', 10);
+  await decide('describe');
+  assert.deepEqual(
+    bus.published.map((c) => c.kind),
+    ['reply', 'describe'],
+  );
+  assert.equal(rows.length, 0);
+  assert.equal((await notes()).length, 1);
+  assert.match((await notes())[0]?.body ?? '', /rewrite/);
+});
+
+test('cancellation, expiration and a later explicit shortcut invalidate the question', async () => {
+  for (const reason of ['cancel', 'expire', 'shortcut']) {
+    const { send, decide, chat, jobs, rows } = setup();
+    await send('@mira глянь ещё раз', 10);
+    await decide('review', 'ask');
+    if (reason === 'cancel')
+      await send('@mira нет', 11);
+    if (reason === 'expire') {
+      const now = chat.now();
+      chat.now = () => new Date(now.getTime() + 601_000);
+    }
+    if (reason === 'shortcut')
+      await send('@mira review --full', 11);
+    await send('@mira да', 12);
+    assert.equal(jobs.length, reason === 'shortcut'
+      ? 1
+      : 0);
+    if (reason === 'shortcut')
+      assert.equal(jobs[0]?.full, true);
+    assert.equal(
+      rows.some((row) => row.confirmed > 0),
+      false,
+    );
+  }
+});
+
+test('a normal yes continues conversation and cannot teach a classifier label', async () => {
+  const { send, decide, bus, rows, notes } = setup();
+  await send('@mira почему это риск?', 10);
+  await decide('explain');
+  assert.match((await notes())[0]?.body ?? '', /Answer/);
+  await send('@mira да', 11);
+  assert.equal(rows.length, 0);
+  const command = bus.published.at(-1);
+  assert.equal(command?.kind, 'reply');
+  assert.equal(command.payload.routing, undefined);
+});
+
+test('unaddressed messages, classic commands and dry runs cannot trigger a model-selected action', async () => {
+  const { send, bus, chat, rows, jobs } = setup();
+  await send('кто ещё посмотрит?', 10);
+  await send('> @mira посмотри изменения', 11);
+  await send('@mira review', 12);
+  assert.equal(bus.published.length, 0);
+  assert.equal(jobs.length, 1);
+  chat.publishReplies = false;
+  await send('@mira причеши шапку', 13);
+  const command = bus.published[0];
+  assert.equal(command?.kind, 'reply');
+  assert.equal(command.payload.routing, undefined);
+  assert.equal(rows.length, 0);
+});
+
+test('pipeline status reads actual jobs, without traces or another review', async () => {
+  const { send, decide, ciReader, notes, jobs } = setup();
+  const job = { id: 1, name: 'tests', when: 'on_success', allowFailure: false, status: 'failed' };
+  ciReader.snapshot = {
+    description: '',
+    jobs: [job, { ...job, id: 2, name: 'optional', allowFailure: true }],
+  };
+  await send('@mira что упало?', 10);
+  await decide('pipeline_status');
+  const body = (await notes()).at(-1)?.body ?? '';
+  assert.match(body, /Required check failed.*0\/1.*tests.*Optional: 1/s);
+  assert.doesNotMatch(body, /`optional`/);
+  assert.equal(ciReader.tracesRequested.length, 0);
+  assert.equal(jobs.length, 0);
+});

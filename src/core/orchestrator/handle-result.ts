@@ -3,7 +3,7 @@
  * publishes it. Publication runs before `finish`, so a GitLab error leaves the
  * row `dispatched` and the redelivered result can try again.
  */
-import type { WorkerFailure, WorkerResult } from '../../contracts/worker/index.ts';
+import type { ReplyOutput, WorkerFailure, WorkerResult } from '../../contracts/worker/index.ts';
 import { isPresent } from '../../shared/lib/guards/index.ts';
 import { DESCRIPTION_UPDATED_REPLY } from '../assistant/index.ts';
 import { chatErrorKind, composeChatStatus, replyBody, statusBody } from '../chatops/index.ts';
@@ -44,6 +44,7 @@ const LOST: WorkerFailure = {
 };
 
 export interface ResultHandlerDeps {
+  onIntent?: (record: CommandRecord, output: ReplyOutput) => Promise<void>;
   ciReader?: VcsCiReader;
   watches?: CiWatchStore;
   ledger: CommandLedger;
@@ -413,7 +414,31 @@ export function createResultHandler(deps: ResultHandlerDeps): ResultHandler {
     }
     if (result.outcome.status === 'failed')
       throw new Error('succeeded worker result is missing');
-    return publishReply(record, result.outcome.output.body);
+    const output = result.outcome.output;
+    const requested = record.command.kind === 'reply' && record.command.payload.routing;
+    const routed = requested && output.decision && deps.publishReplies && deps.onIntent;
+    if (routed) {
+      if (result.headSha !== record.headSha) {
+        await deps.ledger.finish(
+          record.commandId,
+          record.attempt,
+          'stale',
+          undefined,
+          deps.clock.now(),
+        );
+        return 'stale-head';
+      }
+      await routed(record, output);
+      await deps.ledger.finish(
+        record.commandId,
+        record.attempt,
+        'succeeded',
+        undefined,
+        deps.clock.now(),
+      );
+      return 'published';
+    }
+    return publishReply(record, output.body);
   }
 
   return {
@@ -425,6 +450,8 @@ export function createResultHandler(deps: ResultHandlerDeps): ResultHandler {
       }
       if (isTerminal(record.status))
         return 'duplicate';
+      if (record.command.kind !== result.kind)
+        return 'unknown';
       if (isStaleAttempt(record, result.attempt)) {
         deps.logger.info('result.stale_attempt', {
           command_id: result.commandId,

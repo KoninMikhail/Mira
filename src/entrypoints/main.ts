@@ -13,6 +13,7 @@ import type { PgPoolLike } from '../adapters/store/postgres/index.ts';
 import {
   migratePostgres,
   PostgresCiWatch,
+  PostgresIntentMemory,
   PostgresStateStore,
 } from '../adapters/store/postgres/index.ts';
 import { PostgresReviewStatusQuery } from '../adapters/store/postgres/operator-query.ts';
@@ -51,7 +52,11 @@ import {
  * repo access (🔑P2).
  */
 import type { Finding } from '../contracts/worker/index.ts';
-import { handleMrNote } from '../core/assistant/index.ts';
+import {
+  handleIntentResult,
+  handleMrNote,
+  type HandleMrNoteDeps,
+} from '../core/assistant/index.ts';
 import {
   createAssistantDispatch,
   createReviewDispatch,
@@ -197,13 +202,30 @@ async function main(): Promise<void> {
   installShutdown(controller, queue, logger);
 
   const tasks: Array<Promise<void>> = [];
+  const statusQuery = await createStatusQuery();
+  const chat: HandleMrNoteDeps = {
+    enqueueReview: (job) => queue.enqueue(job),
+    ignoreStore: store,
+    reviewStatus: statusQuery,
+    commandLedger: bridge.ledger,
+    intentMemory: new PostgresIntentMemory(pool),
+    ciReader,
+    writer,
+    resolvePolicy: policyFor,
+    resolveModel: (projectId, policy) => bridge.selectRoute(projectId, policy).model,
+    translator,
+    publishReplies,
+    logger,
+    now: clock.now,
+    ...(botUsername && { botUsername }),
+    assistantDispatch: createAssistantDispatch({ dispatcher: bridge.dispatcher, logger, clock }),
+  };
 
   if (role === 'api') {
     logger.info('api.start', { port: healthPort() });
 
     const autoWebhook = readAutoWebhookSettings(process.env, config.gitlab.webhookSecret);
     const membership = new MembershipCache();
-    const statusQuery = await createStatusQuery();
 
     if (autoWebhook) {
       logger.info('hooks.reconcile.start', {
@@ -234,26 +256,8 @@ async function main(): Promise<void> {
           void queue.enqueue(job);
         },
         onNote: (note: NoteWebhookEvent) => {
-          void handleMrNote(note, {
-            enqueueReview: (job: ReviewJob) => queue.enqueue(job),
-            ignoreStore: store,
-            reviewStatus: statusQuery,
-            commandLedger: bridge.ledger,
-            writer,
-            resolvePolicy: policyFor,
-            resolveModel: (projectId, policy) => bridge.selectRoute(projectId, policy).model,
-            translator,
-            publishReplies,
-            logger,
-            now: () => new Date(),
-            ...(botUsername
-              ? { botUsername }
-              : {}),
-            assistantDispatch: createAssistantDispatch({
-              dispatcher: bridge.dispatcher,
-              logger,
-              clock: { now: () => new Date() },
-            }),
+          void handleMrNote(note, chat).catch(() => {
+            logger.error('chatops.note.failed', { project_id: note.projectId, mr_iid: note.mrIid });
           });
         },
         ...(autoWebhook
@@ -311,6 +315,7 @@ async function main(): Promise<void> {
     );
 
     const resultHandler = createResultHandler({
+      onIntent: (record, output) => handleIntentResult(record, output, chat),
       ...(publishReplies && { watches }),
       ciReader,
       ledger: bridge.ledger,

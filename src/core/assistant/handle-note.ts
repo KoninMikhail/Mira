@@ -2,6 +2,11 @@
  * Only explicitly addressed notes can dispatch a command or assistant reply.
  * Live GitLab runs post a status note in the same thread first.
  */
+import {
+  isAnswerIntent,
+  type IntentRouting,
+  type ReplyOutput,
+} from '../../contracts/worker/index.ts';
 import { isPresent } from '../../shared/lib/guards/index.ts';
 import {
   classifyNote,
@@ -19,11 +24,16 @@ import type { ReviewStatusQuery } from '../operator/index.ts';
 import type { ProjectPolicy } from '../policy/index.ts';
 import type {
   CommandLedger,
+  CommandRecord,
   IgnoreStore,
+  IntentMemory,
   MrDiscussion,
   Translator,
+  VcsCiReader,
   VcsWriter,
 } from '../ports/index.ts';
+import { intentTurn, proposeIntent, startIntent, type IntentPlan } from './intent-turn.ts';
+import { pipelineAnswer } from './pipeline-answer.ts';
 import { threadMessages } from './thread-messages.ts';
 import { postChatStatus, updateChatStatus } from './write-chat-status.ts';
 
@@ -47,6 +57,10 @@ export interface IncomingMrNote {
 }
 
 export interface HandleMrNoteDeps {
+  intentMemory?: IntentMemory;
+  ciReader?: VcsCiReader;
+  /** Reuse the routing acknowledgement for the selected tool. */
+  reuseAck?: number;
   enqueueReview: (job: ReviewJob) => Promise<unknown>;
   ignoreStore: IgnoreStore;
   /** Read-only inputs for `@mira status`. */
@@ -98,6 +112,21 @@ export async function handleMrNote(note: IncomingMrNote, deps: HandleMrNoteDeps)
   if (intent.kind === 'skip')
     return;
 
+  const turn = intentTurn(note);
+  const memory = deps.intentMemory;
+  const canRoute = memory && turn && deps.publishReplies;
+  if (canRoute) {
+    if (intent.kind === 'chat') {
+      const plan = await startIntent(note, discussion, deps, memory, turn);
+      await executePlan(note, discussion, deps, plan);
+      return;
+    }
+    // An intervening explicit command also supersedes a pending question.
+    const previous = await memory.advance(turn, deps.now());
+    if (previous === 'duplicate')
+      return;
+  }
+
   if (intent.kind === 'command') {
     await dispatchCommand(note, intent.command, discussion, deps);
     return;
@@ -109,6 +138,109 @@ export async function handleMrNote(note: IncomingMrNote, deps: HandleMrNoteDeps)
   }
 
   await dispatchAssistant(note, intent.channel, discussion, deps);
+}
+
+function intentText(note: IncomingMrNote, deps: HandleMrNoteDeps, key: string): string {
+  const locale = deps.resolvePolicy(note.projectId).locale;
+  const copy = (suffix: string) => deps.translator.text(locale, 'chatops', `intent.${suffix}`);
+  return key.startsWith('ask.')
+    ? `${copy(key)} ${copy('confirm')}`
+    : copy(key);
+}
+
+async function executePlan(
+  note: IncomingMrNote,
+  discussion: MrDiscussion | undefined,
+  deps: HandleMrNoteDeps,
+  plan: IntentPlan,
+): Promise<void> {
+  const channel = discussion && !discussion.individualNote
+    ? 'thread'
+    : 'root';
+  if (plan.kind === 'skip')
+    return;
+  if (plan.kind === 'continue')
+    return dispatchAssistant(note, channel, discussion, deps);
+  if (plan.kind === 'notice')
+    return postChatAnswer(note, discussion, deps, intentText(note, deps, plan.key));
+  if (plan.kind === 'classify')
+    return dispatchAssistant(note, channel, discussion, deps, plan.routing);
+  if (plan.kind === 'known') {
+    const ack = await postStatus(note, discussion, deps, intentText(note, deps, 'routing'));
+    if (!ack)
+      return;
+    const next = await proposeIntent(
+      note,
+      discussion,
+      deps,
+      plan.context,
+      { intent: plan.intent, mode: 'run' },
+      ack,
+    );
+    return executePlan(note, discussion, { ...deps, reuseAck: ack }, next);
+  }
+  const { intent } = plan;
+  if (isAnswerIntent(intent))
+    return dispatchAssistant(note, channel, discussion, deps);
+  if (intent === 'pipeline_status')
+    return postChatAnswer(note, discussion, deps, await pipelineAnswer(note, deps));
+  if (intent === 'review' || intent === 'full_review')
+    return dispatchCommand(
+      note,
+      { kind: 'review', full: intent === 'full_review' },
+      discussion,
+      deps,
+    );
+  if (intent === 'describe')
+    return dispatchCommand(note, { kind: 'rewrite-description' }, discussion, deps);
+  if (intent === 'status' || intent === 'help')
+    return dispatchCommand(note, { kind: intent }, discussion, deps);
+  const mute = intent === 'ignore' || intent === 'unignore';
+  if (mute && plan.fingerprint)
+    return dispatchCommand(note, { kind: intent, fingerprint: plan.fingerprint }, discussion, deps);
+}
+
+/** Resume only an opted-in reply. Addresses come from the ledger, never the model. */
+export async function handleIntentResult(
+  record: CommandRecord,
+  output: ReplyOutput,
+  deps: HandleMrNoteDeps,
+): Promise<void> {
+  const { command, meta } = record;
+  if (command.kind !== 'reply' || !deps.publishReplies)
+    return;
+  if (!command.payload.routing || !output.decision)
+    return;
+  const { question, routing } = command.payload;
+  const { noteId, discussionId, ackNoteId } = meta;
+  const author = question.author;
+  const identified = noteId && discussionId && ackNoteId && author;
+  if (!identified)
+    return;
+  const note: IncomingMrNote = {
+    projectId: record.projectId,
+    mrIid: record.mrIid,
+    headSha: record.headSha,
+    noteId,
+    discussionId,
+    action: 'create',
+    system: false,
+    author,
+    body: question.body.replace(/\n\nOriginal discussion location: [^\n]*$/u, ''),
+  };
+  const discussion = await loadDiscussion(note, deps);
+  const next = await proposeIntent(
+    note,
+    discussion,
+    deps,
+    routing.context,
+    output.decision,
+    ackNoteId,
+  );
+  const resumed = { ...deps, reuseAck: ackNoteId };
+  if (isAnswerIntent(output.decision.intent))
+    return postChatAnswer(note, discussion, resumed, output.body);
+  await executePlan(note, discussion, resumed, next);
 }
 
 async function loadDiscussion(
@@ -167,6 +299,10 @@ async function postStatus(
   }
 
   try {
+    if (deps.reuseAck) {
+      await deps.writer.updateNote(note.projectId, note.mrIid, deps.reuseAck, body);
+      return deps.reuseAck;
+    }
     return await postChatStatus(deps.writer, {
       projectId: note.projectId,
       mrIid: note.mrIid,
@@ -202,6 +338,10 @@ async function postChatAnswer(
   }
 
   try {
+    if (deps.reuseAck) {
+      await deps.writer.updateNote(note.projectId, note.mrIid, deps.reuseAck, body);
+      return;
+    }
     await postChatStatus(deps.writer, {
       projectId: note.projectId,
       mrIid: note.mrIid,
@@ -236,7 +376,12 @@ async function answerStatus(
     ]);
     const text = composeChatStatus(
       deps.translator,
-      { kind: 'status', running: active.length, lastReview: reviews[0] },
+      {
+        kind: 'status',
+        running: active.filter((row) => !deps.reuseAck || row.meta.ackNoteId !== deps.reuseAck)
+          .length,
+        lastReview: reviews[0],
+      },
       policy.locale,
     );
     await postChatAnswer(note, discussion, deps, text);
@@ -392,6 +537,7 @@ async function dispatchCommand(
     mrIid: note.mrIid,
     headSha: note.headSha,
     trigger: 'chatops',
+    ...(command.full && { full: true }),
     enqueuedAt: deps.now().toISOString(),
     ...(isPresent(ackNoteId)
       ? { ackNoteId }
@@ -424,6 +570,7 @@ async function dispatchAssistant(
   channel: AssistantChannel,
   discussion: MrDiscussion | undefined,
   deps: HandleMrNoteDeps,
+  routing?: IntentRouting,
 ): Promise<void> {
   if (note.headSha === '')
     return;
@@ -443,12 +590,16 @@ async function dispatchAssistant(
         : `${position.path}:${String(position.line)}`;
     question = { ...note, body: `${note.body}\n\nOriginal discussion location: ${anchor}` };
   }
-  const ackNoteId = await postStatus(note, discussion, deps, queuedText(note, deps, task));
+  const status = routing
+    ? intentText(note, deps, 'routing')
+    : queuedText(note, deps, task);
+  const ackNoteId = await postStatus(note, discussion, deps, status);
 
   try {
     const discussionId = discussionIdOf(note, discussion);
     const outcome = await deps.assistantDispatch({
       note: question,
+      ...(routing && ackNoteId && { routing }),
       channel,
       thread,
       discussionId,

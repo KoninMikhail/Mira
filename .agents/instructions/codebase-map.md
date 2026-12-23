@@ -22,10 +22,10 @@ src/
     ci/            #   presence/ (required CI + wait), failures/ (traces), outcome/ (review context)
     presence/      #   pre-review ack
     idempotency/ findings/   # review keys, fingerprints; finding order
-    chatops/ assistant/      # classifyNote, markers; note-hook dispatch
+    chatops/ assistant/      # classifyNote, markers; note dispatch, intent search and confirmation
     onboarding/ operator/    # auto-webhook reconcile; operator MCP logic
   worker/          # stateless executor
-    handlers/      #   review/ (partition, aggregate, normalize), describe/, reply/
+    handlers/      #   review/ (partition, aggregate, normalize), describe/, reply/ (intent classifier and chat)
     harness/       #   pure pack resolution (harness.yml, extends, revision)
     runtime/       #   loop, execute, in-memory test transport
     ports/ shared/ testing/  # worker ports; worker-domain helpers (template render, CI text),
