@@ -1,0 +1,10 @@
+# Cursor Agent CLI in print mode. The prompt arrives on stdin.
+# --mode ask keeps the run read-only. --trust skips the workspace prompt.
+extends: default
+engines: [cli]
+review:
+  mode: agent
+params:
+  command: [cursor-agent, -p, --trust, --mode, ask, --model, '{{model}}', --output-format, text]
+  keyEnv: CURSOR_API_KEY
+  cwd: workspace
