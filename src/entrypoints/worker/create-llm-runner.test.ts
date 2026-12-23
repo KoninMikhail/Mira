@@ -83,6 +83,11 @@ test('createLlmRunner returns the cli runner', () => {
   assert.equal(runner.name, 'cli');
 });
 
+test('createLlmRunner returns the cli runner without a model API key', () => {
+  const runner = createLlmRunner({ ...baseConfig(), engine: 'cli' }, {});
+  assert.equal(runner.name, 'cli');
+});
+
 test('createLlmRunner requires WORKER_OPENCODE_PROVIDER for engine opencode', () => {
   assert.throws(
     () => createLlmRunner(baseConfig({ engine: 'opencode' }), { WORKER_LLM_API_KEY: 'k' }),
