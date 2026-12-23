@@ -10,7 +10,11 @@ import { LogPublisher } from '../adapters/publisher/log/index.ts';
 import type { PendingDedup, RabbitConnectionLike } from '../adapters/queue/rabbit/index.ts';
 import { MemoryPendingDedup, PgPendingDedup, RabbitQueue } from '../adapters/queue/rabbit/index.ts';
 import type { PgPoolLike } from '../adapters/store/postgres/index.ts';
-import { PostgresStateStore } from '../adapters/store/postgres/index.ts';
+import {
+  migratePostgres,
+  PostgresCiWatch,
+  PostgresStateStore,
+} from '../adapters/store/postgres/index.ts';
 import { PostgresReviewStatusQuery } from '../adapters/store/postgres/operator-query.ts';
 import { SqliteStateStore } from '../adapters/store/sqlite/index.ts';
 import { SqliteReviewStatusQuery } from '../adapters/store/sqlite/operator-query.ts';
@@ -48,7 +52,7 @@ import {
  */
 import type { Finding } from '../contracts/worker/index.ts';
 import { handleMrNote } from '../core/assistant/index.ts';
-import { CI_RETRY_MS } from '../core/ci/index.ts';
+import { CI_RETRY_MS, isExplicitReview } from '../core/ci/index.ts';
 import {
   createAssistantDispatch,
   createReviewDispatch,
@@ -81,6 +85,7 @@ import { createOperatorMcpHandler } from './api/create-operator-mcp-handler.ts';
 import type { NoteWebhookEvent } from './api/index.ts';
 import { runApiServer } from './api/index.ts';
 import { type Role, parseRole } from './role.ts';
+import { runCiWatches } from './run-ci-watches.ts';
 import { openWorkerBridge } from './worker-bridge.ts';
 
 const REVIEW_KEY_VERSION = 'review.v5';
@@ -160,17 +165,28 @@ async function main(): Promise<void> {
   if (storeMode() !== 'postgres')
     throw new Error(`ROLE=${role} requires MIRA_STORE=postgres (worker command ledger)`);
   const queue = await createQueue(logger);
-  const publisher = createPublisher(store, writer, logger, reader, policyFor, translator);
   const botUsername = await resolveBotUsername(reader, logger);
+  const publisher = createPublisher({
+    store,
+    writer,
+    logger,
+    reader,
+    policyFor,
+    translator,
+    botUsername,
+  });
   const publishReplies = (process.env['MIRA_PUBLISHER'] ?? 'log').trim().toLowerCase() === 'gitlab';
 
-  const ciRetryTimers = new Set<ReturnType<typeof setTimeout>>();
+  const pool = await createPgPool(databaseUrl());
+  await migratePostgres(pool);
+  const watches = new PostgresCiWatch(pool);
+  const ciReader = new GitLabCiReader(gitlabClient);
   const clock = { now: () => new Date() };
   const bridge = await openWorkerBridge({
     settings: execution,
     rabbitUrl: requiredRabbitUrl(),
     prefix: process.env['MIRA_QUEUE_PREFIX']?.trim() || 'mira',
-    pool: await createPgPool(databaseUrl()),
+    pool,
     reader,
     gitlabBaseUrl: config.gitlab.baseUrl,
     policyConfigPath: process.env['MIRA_POLICY_CONFIG']?.trim() || undefined,
@@ -180,11 +196,6 @@ async function main(): Promise<void> {
 
   const controller = new AbortController();
   installShutdown(controller, queue, logger);
-  controller.signal.addEventListener('abort', () => {
-    for (const timer of ciRetryTimers) clearTimeout(timer);
-
-    ciRetryTimers.clear();
-  });
 
   const tasks: Array<Promise<void>> = [];
 
@@ -219,6 +230,7 @@ async function main(): Promise<void> {
         signal: controller.signal,
         secret: config.gitlab.webhookSecret,
         policyFor,
+        onReadiness: (event) => watches.wake(event.projectId, event.mrIid, event.headSha),
         enqueue: (job: ReviewJob) => {
           void queue.enqueue(job);
         },
@@ -268,7 +280,7 @@ async function main(): Promise<void> {
   if (role === 'orchestrator') {
     logger.info('worker.start', { concurrency: concurrency() });
 
-    const handle = createReviewPipeline({
+    const pipelineDeps = {
       resolvePolicy: policyFor,
       publisher,
       store,
@@ -277,26 +289,27 @@ async function main(): Promise<void> {
       translator,
       promptVersion: REVIEW_KEY_VERSION,
       partitionVersion: PARTITION_VERSION,
-      ciReader: new GitLabCiReader(gitlabClient),
+      ciReader,
+      watches,
       writer,
       publishReplies,
-      onWaiting: (job) => {
-        const timer = setTimeout(() => {
-          ciRetryTimers.delete(timer);
-          void queue.enqueue(job);
-        }, CI_RETRY_MS);
-        ciRetryTimers.add(timer);
-      },
+      onWaiting: (job: ReviewJob) => watches.schedule({ kind: 'wait', job }, CI_RETRY_MS),
       dispatch: createReviewDispatch({ dispatcher: bridge.dispatcher }),
       hooks: {
         onReviewStart: () => metrics.counter(METRIC_NAMES.reviewsTotal).inc(),
       },
-    });
+    };
+    const handle = createReviewPipeline(pipelineDeps);
+    tasks.push(runCiWatches(pipelineDeps, controller.signal));
 
     tasks.push(
       runWorker({
         queue,
-        handler: handle,
+        handler: async (job) => {
+          if (isExplicitReview(job.trigger))
+            await watches.cancelWait(job);
+          await handle(job);
+        },
         concurrency: concurrency(),
         signal: controller.signal,
         logger: { error: (msg) => logger.error('worker.error', { error: msg }) },
@@ -304,6 +317,8 @@ async function main(): Promise<void> {
     );
 
     const resultHandler = createResultHandler({
+      ...(publishReplies && { watches }),
+      ciReader,
       ledger: bridge.ledger,
       reader,
       publisher,
@@ -365,14 +380,16 @@ function requiredRabbitUrl(): string {
  * publishes real, idempotent reviews under the bot account — keep it off until
  * the bot has write access to pilot repos (🔑P2).
  */
-function createPublisher(
-  store: IgnoreStore,
-  writer: GitLabWriter,
-  logger: Logger,
-  reader: GitLabReader,
-  policyFor: (projectId: string) => ProjectPolicy,
-  translator: Translator,
-): Publisher {
+function createPublisher(options: {
+  store: IgnoreStore;
+  writer: GitLabWriter;
+  logger: Logger;
+  reader: GitLabReader;
+  policyFor: (projectId: string) => ProjectPolicy;
+  translator: Translator;
+  botUsername: string | undefined;
+}): Publisher {
+  const { store, writer, logger, reader, policyFor, translator, botUsername } = options;
   const mode = (process.env['MIRA_PUBLISHER'] ?? 'log').trim().toLowerCase();
 
   if (mode === 'gitlab') {
@@ -380,6 +397,7 @@ function createPublisher(
 
     return new GitLabPublisher({
       writer,
+      ...(botUsername && { botUsername }),
       ignoreStore: store,
       logger,
       resolvePosition: makeResolvePosition(reader, logger),

@@ -1,6 +1,6 @@
 import type { CiJob } from '../../ports/index.ts';
 
-/** `when: manual` — optional play-button jobs, including unfinished ones. */
+/** The jobs endpoint can omit `when`. Manual gates can also be mandatory. */
 export function isOptionalManualJob(job: CiJob): boolean {
-  return job.when === 'manual';
+  return job.allowFailure && (job.when === 'manual' || job.status === 'manual');
 }

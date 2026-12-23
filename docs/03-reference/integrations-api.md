@@ -36,9 +36,10 @@ Client: `GitLabClient` (`src/adapters/vcs/gitlab/client.ts`).
 
 | Operation | Method | Path | Use |
 | --- | --- | --- | --- |
-| Get MR | GET | `projects/{id}/merge_requests/{iid}` | description for the task nudge |
-| MR pipelines | GET | `projects/{id}/merge_requests/{iid}/pipelines` | pick the newest by `sha` |
+| Get MR | GET | `projects/{id}/merge_requests/{iid}` | description, SHA, state, draft, `head_pipeline`, `detailed_merge_status`, `has_conflicts` |
+| MR pipelines | GET | `projects/{id}/merge_requests/{iid}/pipelines` | fallback: pick the newest by `sha` |
 | Pipeline jobs | GET | `projects/{id}/pipelines/{pipelineId}/jobs` | `id`, `when`, `allow_failure`, `status` |
+| Trigger jobs | GET | `projects/{id}/pipelines/{pipelineId}/bridges` | downstream checks on non-successful, non-skipped pipelines |
 | Job trace | GET | `projects/{id}/jobs/{jobId}/trace` | raw log; only when red |
 
 `{id}` — numeric ID or URL-encoded path (`group/sub/project`).
@@ -67,7 +68,7 @@ Client: `GitLabClient` (`src/adapters/vcs/gitlab/client.ts`).
 
 **Inline `position` (→ GitLab snake_case):** `position_type: 'text'`, `base_sha`, `start_sha`, `head_sha`, `new_path`, optional `old_path`, `new_line`, `old_line`.
 
-MVP `main.ts` does **not** wire the writer; the publisher is `LogPublisher`.
+`MIRA_PUBLISHER=gitlab` enables live publication. `LogPublisher` is the dry-run default.
 
 **Optional (`GitLabReader`):** `GET /user` — the token username (bot account)
 to skip the bot's own notes in the Note Hook.

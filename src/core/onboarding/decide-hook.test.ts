@@ -13,6 +13,7 @@ function hook(id: number, overrides: Partial<ProjectHook> = {}): ProjectHook {
     url: URL_,
     mergeRequestsEvents: true,
     noteEvents: true,
+    pipelineEvents: true,
     pushEvents: false,
     enableSslVerification: true,
     ...overrides,
@@ -36,6 +37,10 @@ void test('a foreign hook creates one', () => {
 
 void test('one correct hook that is already synced is unchanged', () => {
   assert.deepEqual(decideHookActions({ hooks: [hook(7)], url: URL_, synced: true }), []);
+  assert.deepEqual(
+    decideHookActions({ hooks: [hook(7, { pipelineEvents: false })], url: URL_, synced: true }),
+    [{ kind: 'update', hookId: 7 }],
+  );
 });
 
 void test('one correct hook that is not synced is updated', () => {

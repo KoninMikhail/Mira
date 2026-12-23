@@ -22,6 +22,7 @@ interface GitLabHookItem {
   url: string;
   merge_requests_events: boolean;
   note_events: boolean;
+  pipeline_events?: boolean;
   push_events: boolean;
   enable_ssl_verification: boolean;
 }
@@ -32,6 +33,7 @@ function hookBody(spec: HookSpec): Record<string, unknown> {
     token: spec.token,
     merge_requests_events: true,
     note_events: true,
+    pipeline_events: true,
     push_events: false,
     enable_ssl_verification: true,
   };
@@ -61,6 +63,7 @@ export class GitLabHookAdmin implements ProjectHookAdmin {
       url: item.url,
       mergeRequestsEvents: item.merge_requests_events,
       noteEvents: item.note_events,
+      pipelineEvents: item.pipeline_events === true,
       pushEvents: item.push_events,
       enableSslVerification: item.enable_ssl_verification,
     }));

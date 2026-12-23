@@ -9,44 +9,28 @@ the `VcsCiReader` port, the `GitLabCiReader` adapter; the decision point is in
 > The review pipeline — [review-pipeline.md](./review-pipeline.md).
 > Mira **is not** a job in GitLab CI — it only **reads** status and logs.
 
-## When we speak
+## Durable waits
 
-Only if the key is live (otherwise `unavailable-review` remains) and the trigger
-is **not** `manual` / `chatops` (`@mira review` does not wait for CI).
+An auto-trigger waits up to 60 seconds for a missing pipeline and up to 25 minutes
+for required jobs. Mira edits the same WAIT note with progress and a `@mira review`
+shortcut. Manual and ChatOps runs read available CI evidence, including failure
+logs, without waiting or adding a CI suffix to their review key.
 
-A repeat `@mira review` / CLI on an already recorded SHA writes a separate
-`rereview` ack into the same summary note — so it is visible that a re-review
-has started.
-
-The `VcsCiReader` port is optional in the pipeline: without it, behavior is as
-before (checkout + review immediately). In `main.ts` the adapter is always
-wired in.
-
-## Tree
-
-```text
-classify CI
-  → wait  → WAIT ack → onWaiting → no checkout, no seen
-  → settled (green/red/none/timeout)
-        → ReviewKey + ci.kind
-        → seen? yes, red/timeout → onCiMayChange, skip (no new ack)
-        → seen? yes, otherwise → skip
-        → seen? no → START ack → review (+ traces if red)
-  → CI API error / manual / no reader → review without a ci tag
-  → `@mira review` / CLI + seen → REREVIEW ack → review (without a CI tag)
-```
+Postgres `mr_ci_watch` holds the original job and enqueue time. Pipeline events
+and MR updates wake a watch, never directly enqueue a review. For branch pipelines
+without an MR IID the match is by project and SHA. The orchestrator checks due rows
+every two seconds when idle. A two-minute claim lease recovers after a crash;
+an event during a claim schedules another read. Fallback checks run every 30 seconds
+while waiting. See [ADR 004](adr/004-durable-ci-watches.md).
 
 ## What “required CI” means
 
-Jobs of the current `headSha` pipeline **except** `when: manual` (deploy play
-buttons and the rest of the optional tail). A pipeline in status `manual`, when
-it is stuck only on such jobs, means for Mira that the required part has
-already finished.
-
-`allow_failure: true` on an ordinary job does not paint the wait red.
-
-Raw `pipeline.status` is **not** used: otherwise we would wait forever for
-“waiting for tests” on a manual Deploy.
+Use the MR's `head_pipeline`, including a current merged-result ref with a
+synthetic SHA. Otherwise use the newest exact SHA match. Combine the pipeline
+status with jobs and bridge jobs. An `allow_failure` job never delays a review;
+its failure is a warning. Manual jobs without `allow_failure` block CI, not the
+code review. A canceled run is distinct from a failed test. Missing CI and an
+unavailable API are distinct; neither is reported as a successful test run.
 
 ## Publishing
 
@@ -55,11 +39,19 @@ that same note with `<!-- mira:ack:<sha>:<kind> -->`. A repeat WAIT on the same
 SHA does **not** change the joke. A kind change (wait → green) and the final
 review are an `updateNote`.
 
-`StateStore.record` / `seen` are written **only** after a review, not after an
-ack. The key includes the CI outcome (`promptVersion+ci.red` / `+ci.green` /
-…): red→green on the same SHA is a new review. A repeat red is a skip. On
-red/timeout the orchestrator re-enqueues after `CI_RETRY_MS`; a later webhook
-event for the same SHA is accepted.
+Only reviews are recorded. Existing worker CI outcomes and key suffixes remain
+unchanged. Blocked/canceled states use the `none` suffix and omit worker evidence.
+The publisher checks the head and readiness again before posting the verdict.
+Only an OK verdict with acceptable CI and merge state can get the bot's Approve.
+Conflicts, a required rebase, failed or unfinished checks and unknown mergeability
+prevent approval. Waiting and refreshes never resolve finding discussions.
+
+Live reviews published with this version get a `review` watch. On the same SHA
+Mira edits the readiness block and reconciles approval without calling the model.
+Fallback polling is 30 seconds while active or checking and five minutes otherwise.
+Closing or merging ends tracking. A new head drops the old approval and triggers
+one reminder per review when `reviewOn.push` is off and manual review is enabled.
+Draft MRs do not receive a reminder. Existing reviews are not backfilled.
 
 ## Context for the agent
 
@@ -76,5 +68,6 @@ every WAIT. The prompt forbids a “pipeline failed” finding.
 | Failed jobs / traces | `src/core/ci/failures/` |
 | Phrase pools + compose | `src/core/presence/` |
 | Port | `VcsCiReader` in `src/core/ports/index.ts` |
-| GitLab | `src/adapters/vcs/gitlab/ci-reader.ts` |
+| GitLab | `src/adapters/vcs/gitlab/gitlab-ci-reader.ts` |
+| Durable checks | `src/core/orchestrator/check-ci-watch.ts`, `src/adapters/store/postgres/postgres-ci-watch.ts` |
 | Decision point | `src/core/orchestrator/pipeline.ts` |

@@ -31,6 +31,7 @@ export class LogPublisher implements Publisher {
 
     log.info('review.summary', {
       verdict: result.verdict,
+      ...(input.readiness && { readiness: input.readiness }),
       findings_total: result.findings.length,
       by_severity: countBySeverity(result.findings),
       summary: result.summary,

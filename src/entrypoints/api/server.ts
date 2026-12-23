@@ -15,7 +15,7 @@ import { isOperatorMcpPath } from './is-operator-mcp-path.ts';
 import { mrEventToJob } from './mr-event-to-job.ts';
 import { parseWebhookEvent } from './parse-webhook-event.ts';
 import { verifyToken } from './verify-token.ts';
-import type { NoteWebhookEvent } from './webhook-event.ts';
+import type { MrWebhookEvent, NoteWebhookEvent, PipelineWebhookEvent } from './webhook-event.ts';
 
 export interface WebhookServerLogger {
   info(msg: string, fields?: Record<string, unknown>): void;
@@ -28,6 +28,7 @@ export interface CreateWebhookServerOptions {
   policyFor: (projectId: string) => ProjectPolicy;
   enqueue: (job: ReviewJob) => void;
   onNote?: (note: NoteWebhookEvent) => void;
+  onReadiness?: (event: PipelineWebhookEvent | MrWebhookEvent) => Promise<void>;
   /** Onboarding membership. `false` drops the event as an orphan; `undefined` accepts it. */
   isMember?: (projectId: string) => boolean | undefined;
   now?: () => Date;
@@ -136,6 +137,16 @@ async function handleRequest(
     return;
   }
 
+  try {
+    if (event.kind !== 'note')
+      await options.onReadiness?.(event);
+  } catch {
+    options.logger?.error('webhook.wake_failed', { project: event.projectId });
+    res.writeHead(503);
+    res.end();
+    return;
+  }
+
   if (event.kind === 'mr') {
     const policy = options.policyFor(event.projectId);
     const job = mrEventToJob(event, policy, now);
@@ -148,7 +159,8 @@ async function handleRequest(
     return;
   }
 
-  options.onNote?.(event);
+  if (event.kind === 'note')
+    options.onNote?.(event);
   res.writeHead(202);
   res.end();
 }

@@ -1,10 +1,12 @@
 import type { ReviewResult } from '../../../contracts/worker/index.ts';
+import type { Readiness } from '../../ci/index.ts';
 import type { JobKey } from '../../domain/index.ts';
 
 /** What the {@link Publisher} needs to emit a review: the target + the result. */
 export interface PublishInput {
   job: JobKey;
   result: ReviewResult;
+  readiness?: Readiness | undefined;
   /**
    * Explicit `@mira review` / CLI. Do not edit an old completed summary —
    * post a new note (so the reply lands at the bottom of the MR). An

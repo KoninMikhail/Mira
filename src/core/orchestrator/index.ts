@@ -1,5 +1,6 @@
 /** Orchestrator — coordinates review jobs from queue to completion. */
 export { runWorker } from './worker.ts';
+export { checkCiWatch } from './check-ci-watch.ts';
 export type { JobSource, RunWorkerOptions } from './worker.ts';
 export { DIFF_REFS_WAIT_MS, createReviewPipeline } from './pipeline.ts';
 export type { PipelineHooks, PipelineLogger, ReviewPipelineDeps } from './pipeline.ts';

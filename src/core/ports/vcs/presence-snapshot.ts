@@ -6,4 +6,12 @@ export interface PresenceSnapshot {
   description: string;
   /** Jobs of the newest pipeline for the requested SHA. Empty if none exist yet. */
   jobs: CiJob[];
+  headSha?: string;
+  state?: string;
+  draft?: boolean;
+  mergeStatus?: string;
+  hasConflicts?: boolean;
+  pipelineStatus?: string;
+  pipelineId?: number;
+  ciUnavailable?: boolean;
 }

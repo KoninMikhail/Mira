@@ -5,6 +5,7 @@ import { classifyRequiredCi } from './classify-required-ci.ts';
 
 export interface ResolvePresenceKindInput {
   jobs: readonly CiJob[];
+  pipelineStatus?: string | undefined;
   nowMs: number;
   enqueuedAtMs: number;
   graceMs?: number;
@@ -19,9 +20,9 @@ export function resolvePresenceKind(input: ResolvePresenceKindInput): PresenceKi
   const graceMs = input.graceMs ?? CI_GRACE_MS;
   const timeoutMs = input.timeoutMs ?? CI_WAIT_TIMEOUT_MS;
   const age = Math.max(0, input.nowMs - input.enqueuedAtMs);
-  const raw = classifyRequiredCi(input.jobs);
+  const raw = classifyRequiredCi(input.jobs, input.pipelineStatus);
 
-  if (raw === 'none' && age < graceMs)
+  if (raw === 'none' && input.jobs.length === 0 && !input.pipelineStatus && age < graceMs)
     return 'wait';
 
   if (raw === 'running' && age >= timeoutMs)

@@ -49,7 +49,8 @@ sweeper handle retries and deadlines.
 
 1. `createReviewPipeline` (`core/orchestrator/pipeline.ts`):
    1. `resolvePolicy`.
-   2. `classifyPresence`: wait for required CI and post an ack. `@mira review` and manual runs skip the wait.
+   2. `classifyPresence`: wait for required CI and post an ack. `@mira review` and manual runs skip the wait but read CI.
+      Postgres `mr_ci_watch` persists waits. Pipeline/MR hooks wake them; the orchestrator also polls.
    3. Build `ReviewKey`: head SHA + `promptVersion` `review.v5`. The CI outcome is folded in as
       `+ci.green|red|none|timeout`.
    4. `StateStore.seen`: auto triggers skip a key that was already reviewed. ChatOps and manual runs re-review
@@ -59,8 +60,9 @@ sweeper handle retries and deadlines.
    calls `LlmRunner`, then aggregates and normalizes findings into a `ReviewResult`. It reports
    `degradations[]` instead of failing.
 3. `core/orchestrator/handle-result.ts` logs `review.harness`, calls `Publisher.publish`, then `StateStore.record`.
-   `LogPublisher` is dry-run. `GitLabPublisher` posts notes and discussions, approves on `verdict: ok`, and
-   unapproves otherwise.
+   `LogPublisher` is dry-run. `GitLabPublisher` posts notes and discussions; approval requires `ok` and
+   compatible CI and merge status. A published-head watch updates readiness without model calls and
+   reminds users about manual review after a push when automatic push review is off.
 
 Details: [`review-pipeline.md`](../../docs/04-architecture/review-pipeline.md),
 [`presence-and-ci-wait.md`](../../docs/04-architecture/presence-and-ci-wait.md),

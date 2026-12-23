@@ -19,9 +19,11 @@ import {
   foldCiIntoPromptVersion,
   isExplicitReview,
   loadCiFailures,
+  readiness,
   resolvePresenceKind,
   skipsCiWait,
   type PresenceKind,
+  type Readiness,
 } from '../ci/index.ts';
 import type { ReviewDispatch } from '../dispatch/index.ts';
 import type { ReviewJob } from '../domain/index.ts';
@@ -79,7 +81,7 @@ export interface ReviewPipelineDeps {
    * Called when the job yields because required CI is still running. The
    * composition root re-enqueues after a delay. Must not mark {@link StateStore.seen}.
    */
-  onWaiting?: (job: ReviewJob) => void;
+  onWaiting?: (job: ReviewJob) => void | Promise<void>;
   /**
    * Called when this SHA's CI may still change without a new commit (red or
    * timeout). Lets the composition root react when CI may still change for the same SHA.
@@ -110,10 +112,29 @@ export function createReviewPipeline(deps: ReviewPipelineDeps): (job: ReviewJob)
     };
 
     const presence = await classifyPresence(deps, job, logFields);
+    if (presence.stale) {
+      // A fixup before the first review must not strand the WAIT comment.
+      const follow = !policy.reviewOn.push && !isExplicitReview(job.trigger);
+      if (follow && presence.newHead)
+        await deps.onWaiting?.({
+          ...job,
+          headSha: presence.newHead,
+          enqueuedAt: deps.clock.now().toISOString(),
+        });
+      deps.logger.info('review.skip.stale', logFields);
+      return;
+    }
 
     if (presence.kind === 'wait') {
-      await publishPresenceAck(deps, job, presence.kind, presence.description, logFields);
-      deps.onWaiting?.(job);
+      await deps.onWaiting?.(job);
+      await publishPresenceAck(
+        deps,
+        job,
+        presence.kind,
+        presence.description,
+        logFields,
+        presence.status,
+      );
 
       deps.logger.info('review.ci.wait', logFields);
 
@@ -149,7 +170,14 @@ export function createReviewPipeline(deps: ReviewPipelineDeps): (job: ReviewJob)
 
       await publishPresenceAck(deps, job, 'rereview', presence.description, logFields);
     } else if (presence.kind)
-      await publishPresenceAck(deps, job, presence.kind, presence.description, logFields);
+      await publishPresenceAck(
+        deps,
+        job,
+        presence.kind,
+        presence.description,
+        logFields,
+        presence.status,
+      );
 
     const ci = await loadCiEvidence(deps, job, presence);
     const outcome = await deps.dispatch({ job, policy, reviewKey, ci });
@@ -161,7 +189,7 @@ export function createReviewPipeline(deps: ReviewPipelineDeps): (job: ReviewJob)
       const limitMs = deps.diffRefsWaitMs ?? DIFF_REFS_WAIT_MS;
       if (ageMs < limitMs) {
         deps.logger.info('review.dispatch.waiting', logFields);
-        deps.onWaiting?.(job);
+        await deps.onWaiting?.(job);
         return;
       }
       deps.logger.warn('review.dispatch.gave_up', { ...logFields, waited_ms: ageMs });
@@ -213,6 +241,10 @@ type LogFields = { project_id: string; mr_iid: number; head_sha: string };
 
 interface PresenceClassify {
   kind: PresenceKind | undefined;
+  evidence?: PresenceKind;
+  status?: Readiness;
+  stale?: boolean;
+  newHead?: string;
   description: string;
   jobs: readonly CiJob[];
 }
@@ -222,24 +254,43 @@ async function classifyPresence(
   job: ReviewJob,
   logFields: LogFields,
 ): Promise<PresenceClassify> {
-  if (!deps.ciReader || skipsCiWait(job.trigger))
+  if (!deps.ciReader)
     return { kind: undefined, description: '', jobs: [] };
 
   try {
     const snapshot = await deps.ciReader.getPresenceSnapshot(job.projectId, job.mrIid, job.headSha);
+    if (snapshot.state && snapshot.state !== 'opened')
+      return { kind: undefined, description: '', jobs: [], stale: true };
+    if (snapshot.headSha && snapshot.headSha !== job.headSha)
+      return {
+        kind: undefined,
+        description: '',
+        jobs: [],
+        stale: true,
+        ...(!snapshot.draft && { newHead: snapshot.headSha }),
+      };
+    if (snapshot.ciUnavailable)
+      return { kind: undefined, description: snapshot.description, jobs: [] };
     const nowMs = deps.clock.now().getTime();
     const parsed = Date.parse(job.enqueuedAt);
     const enqueuedAtMs = Number.isFinite(parsed)
       ? parsed
       : nowMs;
+    const kind = resolvePresenceKind({
+      jobs: snapshot.jobs,
+      pipelineStatus: snapshot.pipelineStatus,
+      nowMs,
+      enqueuedAtMs,
+      graceMs: deps.ciGraceMs ?? CI_GRACE_MS,
+      timeoutMs: deps.ciWaitTimeoutMs ?? CI_WAIT_TIMEOUT_MS,
+    });
+    const status = readiness(snapshot, kind === 'timeout');
     return {
-      kind: resolvePresenceKind({
-        jobs: snapshot.jobs,
-        nowMs,
-        enqueuedAtMs,
-        graceMs: deps.ciGraceMs ?? CI_GRACE_MS,
-        timeoutMs: deps.ciWaitTimeoutMs ?? CI_WAIT_TIMEOUT_MS,
-      }),
+      kind: skipsCiWait(job.trigger)
+        ? undefined
+        : kind,
+      evidence: kind,
+      status,
       description: snapshot.description,
       jobs: snapshot.jobs,
     };
@@ -256,14 +307,20 @@ async function publishPresenceAck(
   kind: PresenceAckKind,
   description: string,
   logFields: LogFields,
+  status?: Readiness,
 ): Promise<void> {
   const locale = deps.resolvePolicy(job.projectId).locale;
-  const summary = deps.pickPresenceSummary
-    ? deps.pickPresenceSummary(kind, description)
-    : composePresenceSummary(deps.translator, kind, Math.random, locale);
+  let summary: string;
+  if (status?.ci === 'blocked' || status?.ci === 'canceled')
+    summary = deps.translator.text(locale, 'publisher', 'readiness.start');
+  else if (deps.pickPresenceSummary)
+    summary = deps.pickPresenceSummary(kind, description);
+  else
+    summary = composePresenceSummary(deps.translator, kind, Math.random, locale);
   await deps.publisher.publish({
     job,
     result: presenceAckResult(summary, kind),
+    readiness: status,
     freshSummary: isExplicitReview(job.trigger),
   });
 
@@ -275,14 +332,16 @@ async function loadCiEvidence(
   job: ReviewJob,
   presence: PresenceClassify,
 ): Promise<CiContext | undefined> {
-  if (!isPresent(presence.kind))
+  const kind = presence.evidence ?? presence.kind;
+  const unavailable = presence.status?.ci === 'blocked' || presence.status?.ci === 'canceled';
+  if (!isPresent(kind) || unavailable)
     return undefined;
 
   const failures =
-    presence.kind === 'red' && deps.ciReader
+    kind === 'red' && deps.ciReader
       ? await loadCiFailures(deps.ciReader, job.projectId, presence.jobs)
       : [];
-  return ciContextForKind(presence.kind, failures);
+  return ciContextForKind(kind, failures);
 }
 
 function messageOf(err: unknown): string {

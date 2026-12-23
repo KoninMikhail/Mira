@@ -1,4 +1,34 @@
 {
+  "readiness": {
+    "ok": "no code issues found",
+    "start": "Starting the code review. See the pipeline status below.",
+    "remind": "👀 New commits landed after my review. Some comments may be outdated. For another look, write `@mira review`.",
+    "outdated": "The code changed after review. This result is for an earlier commit.",
+    "progress": "Required checks passed: {{passed}} of {{total}}.",
+    "warnings": "Optional checks failed: {{warnings}}.",
+    "ci": {
+      "green": "🟢 Required checks passed",
+      "warning": "🟡 No required checks failed",
+      "running": "🔵 Required checks still running",
+      "red": "🔴 Required check failed",
+      "blocked": "🟠 Required check needs a manual action",
+      "canceled": "⚪ Checks canceled",
+      "none": "⚪ No required checks found",
+      "timeout": "🟠 Wait timed out; checks are still running",
+      "unknown": "⚪ Could not read CI status"
+    },
+    "merge": {
+      "conflict": "🔴 Resolve conflicts with the target branch before merging.",
+      "need_rebase": "Rebase required.",
+      "checking": "Merge readiness is not yet known.",
+      "mergeable": "GitLab allows merging.",
+      "discussions_not_resolved": "There are unresolved discussions.",
+      "not_approved": "Approvals are missing.",
+      "ci_must_pass": "GitLab requires a successful pipeline.",
+      "ci_still_running": "GitLab is waiting for the pipeline.",
+      "other": "GitLab does not currently allow merging."
+    }
+  },
   "verdict": {
     "ok": "ok to merge",
     "risks": "there are risks",

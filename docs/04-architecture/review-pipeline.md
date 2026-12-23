@@ -20,13 +20,12 @@ flowchart TD
     S[ReviewJob from the queue] --> POL[Policy + review.v5]
     POL --> CI{required CI?}
     CI -->|running| ACKW[WAIT ack, no seen]
-    ACKW --> RQ[re-enqueue later]
+    ACKW --> RQ[resume from Postgres on webhook or deadline]
     CI -->|green / red / none / timeout| KEY["ReviewKey + ci.kind"]
     CI -->|manual/chatops / no reader| KEY2[ReviewKey without a ci tag]
     KEY --> P1{StateStore.seen?}
     KEY2 --> P1
-    P1 -->|yes, red/timeout, not chatops/manual| REL[onCiMayChange, skip]
-    P1 -->|yes, otherwise auto-trigger| END0[skip]
+    P1 -->|yes, auto-trigger| END0[skip]
     P1 -->|yes + chatops/manual| RERUN[re-review]
     P1 -->|no| ACKS[START ack, if there was CI]
     RERUN --> ACKS
@@ -67,7 +66,8 @@ flowchart TD
 in and the trigger is not `manual`/`chatops`, the pipeline classifies the SHA's
 required jobs and either publishes a WAIT ack and exits without `record`, or
 folds the outcome into the key, checks `seen`, and on a new key publishes a
-START ack. Red CI is added to `ReviewContext` as evidence. Details —
+START ack. Red CI is added to `ReviewContext` as evidence, including for explicit
+reviews that skip waiting. Details —
 [presence-and-ci-wait.md](./presence-and-ci-wait.md).
 
 ## Worker execution
@@ -124,7 +124,9 @@ Target publishing (phase 2):
 - an MR summary comment with the HTML marker `<!-- mira:summary:… -->`;
 - inline discussions with `<!-- mira:finding:<fingerprint> -->`;
 - idempotent create/update/resolve via `GitLabPublisher`;
-- an advisory bot Approve when `verdict: ok` (withdrawn on `risks`/`blockers`).
+- advisory bot approval only on an `ok` verdict with acceptable CI and mergeability;
+- a [readiness watch](presence-and-ci-wait.md) to refresh CI, conflicts and the bot's
+  approval after publication without re-running the model.
 
 ## Idempotency
 

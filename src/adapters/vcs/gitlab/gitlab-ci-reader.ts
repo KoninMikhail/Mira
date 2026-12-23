@@ -9,11 +9,22 @@ import type { GitLabClientConfig, GitLabClientOptions } from './types.ts';
 
 interface GitLabMergeRequestLite {
   description: string | null;
+  sha?: string;
+  state?: string;
+  draft?: boolean;
+  detailed_merge_status?: string;
+  has_conflicts?: boolean;
+  head_pipeline?: GitLabPipelineLite | null;
+  project_id?: number;
 }
 
 interface GitLabPipelineLite {
   id: number;
   sha: string;
+  ref?: string;
+  source?: string;
+  status?: string;
+  project_id?: number;
 }
 
 interface GitLabJobLite {
@@ -44,19 +55,48 @@ export class GitLabCiReader implements VcsCiReader {
     const mrPath = `projects/${encodedId}/merge_requests/${String(mrIid)}`;
 
     const mr = await this.#client.get<GitLabMergeRequestLite>(mrPath);
-    const pipelines = await this.#client.getAll<GitLabPipelineLite>(`${mrPath}/pipelines`);
-    const pipelineId = newestPipelineIdForSha(pipelines, sha);
-    const rawJobs =
-      pipelineId === undefined
-        ? []
-        : await this.#client.getAll<GitLabJobLite>(
-            `projects/${encodedId}/pipelines/${String(pipelineId)}/jobs`,
-          );
+    const snapshot = mrSnapshot(mr);
+    const moved = mr.sha && mr.sha !== sha;
+    const closed = mr.state && mr.state !== 'opened';
+    if (moved || closed)
+      return snapshot;
 
-    return {
-      description: mr.description ?? '',
-      jobs: rawJobs.map(toCiJob),
-    };
+    try {
+      const head = mr.head_pipeline;
+      // Only the MR's current merged-result pipeline may have a synthetic SHA.
+      const merged =
+        head?.source === 'merge_request_event'
+        && mr.sha === sha
+        && head.ref === `refs/merge-requests/${String(mrIid)}/merge`;
+      const pipeline =
+        head && (merged || head.sha === sha)
+          ? head
+          : newestPipelineForSha(
+              await this.#client.getAll<GitLabPipelineLite>(`${mrPath}/pipelines`),
+              sha,
+            );
+      if (!pipeline)
+        return snapshot;
+      snapshot.pipelineId = pipeline.id;
+      if (pipeline.status)
+        snapshot.pipelineStatus = pipeline.status;
+      const foreign = pipeline.project_id && mr.project_id && pipeline.project_id !== mr.project_id;
+      if (foreign)
+        return { ...snapshot, ciUnavailable: true };
+      const path = `projects/${encodedId}/pipelines/${String(pipeline.id)}`;
+      const jobs = await this.#client.getAll<GitLabJobLite>(`${path}/jobs`);
+      if (pipeline.status && !['success', 'skipped'].includes(pipeline.status)) {
+        // Some installations restrict bridge access. The aggregate pipeline
+        // status still covers blocking downstream failures.
+        const bridges = await this.#client.getAll<GitLabJobLite>(`${path}/bridges`).catch(() => []);
+        jobs.push(...bridges);
+      }
+      snapshot.jobs = jobs.map(toCiJob);
+      return snapshot;
+    } catch {
+      // Keep independently available MR state even if CI access is restricted.
+      return { ...snapshot, ciUnavailable: true };
+    }
   }
 
   async getJobTrace(projectId: string, jobId: number): Promise<string> {
@@ -65,19 +105,31 @@ export class GitLabCiReader implements VcsCiReader {
   }
 }
 
-function newestPipelineIdForSha(
+function mrSnapshot(mr: GitLabMergeRequestLite): PresenceSnapshot {
+  return {
+    description: mr.description ?? '',
+    jobs: [],
+    ...(mr.sha && { headSha: mr.sha }),
+    ...(mr.state && { state: mr.state }),
+    ...(mr.draft !== undefined && { draft: mr.draft }),
+    ...(mr.detailed_merge_status && { mergeStatus: mr.detailed_merge_status }),
+    ...(mr.has_conflicts !== undefined && { hasConflicts: mr.has_conflicts }),
+  };
+}
+
+function newestPipelineForSha(
   pipelines: readonly GitLabPipelineLite[],
   sha: string,
-): number | undefined {
-  let bestId: number | undefined;
+): GitLabPipelineLite | undefined {
+  let best: GitLabPipelineLite | undefined;
   for (const pipeline of pipelines) {
     if (pipeline.sha !== sha)
       continue;
 
-    if (bestId === undefined || pipeline.id > bestId)
-      bestId = pipeline.id;
+    if (!best || pipeline.id > best.id)
+      best = pipeline;
   }
-  return bestId;
+  return best;
 }
 
 function toCiJob(job: GitLabJobLite): CiJob {

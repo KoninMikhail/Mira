@@ -1,10 +1,4 @@
-/**
- * Classify required CI for an MR SHA. Optional manual jobs (deploy "play"
- * buttons and similar) are ignored — Mira waits only on jobs that run themselves.
- */
 import type { CiJob } from '../../ports/index.ts';
-import { isOptionalManualJob } from './is-optional-manual-job.ts';
-import { RED_JOB_STATUSES } from './red-job-statuses.ts';
 
 /** Still in flight. */
 const RUNNING = new Set([
@@ -20,31 +14,37 @@ const RUNNING = new Set([
 /** Finished without blocking. */
 const GREEN = new Set(['success', 'skipped']);
 
-export type RequiredCiStatus = 'running' | 'green' | 'red' | 'none';
+export type RequiredCiStatus = 'running' | 'green' | 'red' | 'none' | 'blocked' | 'canceled';
 
 /** Status of jobs that actually gate the review wait. */
-export function classifyRequiredCi(jobs: readonly CiJob[]): RequiredCiStatus {
-  const required = jobs.filter((job) => !isOptionalManualJob(job));
-
-  if (required.length === 0)
-    return 'none';
-
-  if (required.some((job) => RUNNING.has(job.status) || isUnknownStatus(job.status)))
-    return 'running';
-
-  const blocking = required.filter((job) => !job.allowFailure);
-
-  if (blocking.some((job) => RED_JOB_STATUSES.has(job.status)))
+export function classifyRequiredCi(
+  jobs: readonly CiJob[],
+  pipelineStatus?: string,
+): RequiredCiStatus {
+  const required = jobs.filter((job) => !job.allowFailure);
+  if (pipelineStatus === 'failed' || required.some((job) => job.status === 'failed'))
     return 'red';
-
-  return 'green';
-}
-
-function isUnknownStatus(status: string): boolean {
-  return (
-    !RUNNING.has(status)
-    && !RED_JOB_STATUSES.has(status)
-    && !GREEN.has(status)
-    && status !== 'manual'
-  );
+  if (pipelineStatus === 'canceled' || required.some((job) => job.status === 'canceled'))
+    return 'canceled';
+  const optionalManual = jobs.some((job) => job.status === 'manual' && job.allowFailure);
+  const requiredManual = required.some((job) => job.status === 'manual');
+  if (pipelineStatus === 'blocked' || (pipelineStatus === 'manual' && !optionalManual))
+    return 'blocked';
+  if (requiredManual) {
+    // Jobs in later stages may remain "created" behind a manual gate.
+    const running = required.some((job) => job.status !== 'created' && RUNNING.has(job.status));
+    return running
+      ? 'running'
+      : 'blocked';
+  }
+  if (required.some((job) => !GREEN.has(job.status)))
+    return 'running';
+  const optionalRunning = jobs.some((job) => job.allowFailure && RUNNING.has(job.status));
+  const pipelineActive =
+    pipelineStatus && !GREEN.has(pipelineStatus) && pipelineStatus !== 'manual';
+  if (pipelineActive && !optionalRunning)
+    return 'running';
+  return required.length > 0 || pipelineStatus === 'success'
+    ? 'green'
+    : 'none';
 }

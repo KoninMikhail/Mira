@@ -73,6 +73,20 @@ CREATE INDEX IF NOT EXISTS worker_command_due ON worker_command (status, due_at)
 const WORKER_COMMAND_DEADLINE_INDEX = `
 CREATE INDEX IF NOT EXISTS worker_command_deadline ON worker_command (status, deadline_at)`;
 
+const CI_WATCH_DDL = `
+CREATE TABLE IF NOT EXISTS mr_ci_watch (
+  project_id text NOT NULL,
+  mr_iid integer NOT NULL,
+  kind text NOT NULL,
+  head_sha text NOT NULL,
+  watch jsonb NOT NULL,
+  due_at timestamptz NOT NULL,
+  lease uuid,
+  leased_until timestamptz,
+  notified boolean NOT NULL DEFAULT false,
+  PRIMARY KEY (project_id, mr_iid, kind)
+)`;
+
 /** Apply idempotent schema migrations via `pool`. */
 export async function migratePostgres(pool: PgPoolLike): Promise<void> {
   await pool.query(MR_REVIEW_DDL);
@@ -81,6 +95,8 @@ export async function migratePostgres(pool: PgPoolLike): Promise<void> {
   await pool.query(WORKER_COMMAND_DDL);
   await pool.query(WORKER_COMMAND_DUE_INDEX);
   await pool.query(WORKER_COMMAND_DEADLINE_INDEX);
+  await pool.query(CI_WATCH_DDL);
+  await pool.query('CREATE INDEX IF NOT EXISTS mr_ci_watch_due ON mr_ci_watch (due_at)');
   // typed-delivery was removed (core cleanup Phase 3); drop its leftover table idempotently.
   await pool.query('DROP INDEX IF EXISTS typed_delivery_one_pending_auto');
   await pool.query('DROP TABLE IF EXISTS typed_delivery_request');

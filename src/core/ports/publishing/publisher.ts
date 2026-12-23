@@ -1,3 +1,5 @@
+import type { Readiness } from '../../ci/index.ts';
+import type { ReviewedHead } from '../ci-watch.ts';
 import type { PublishInput } from './publish-input.ts';
 
 /**
@@ -7,4 +9,6 @@ import type { PublishInput } from './publish-input.ts';
  */
 export interface Publisher {
   publish(input: PublishInput): Promise<void>;
+  refresh?(job: ReviewedHead, status: Readiness): Promise<void>;
+  outdated?(job: ReviewedHead, remind: boolean): Promise<void>;
 }

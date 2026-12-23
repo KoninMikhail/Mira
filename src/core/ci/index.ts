@@ -15,4 +15,5 @@ export {
   skipsCiWait,
 } from './presence/index.ts';
 export type { PresenceKind } from './types.ts';
+export { readiness, type Readiness } from './readiness.ts';
 export type { RequiredCiStatus, ResolvePresenceKindInput } from './presence/index.ts';

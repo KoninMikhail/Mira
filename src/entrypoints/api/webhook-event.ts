@@ -32,4 +32,11 @@ export interface NoteWebhookEvent {
   author?: string;
 }
 
-export type WebhookEvent = MrWebhookEvent | NoteWebhookEvent;
+export interface PipelineWebhookEvent {
+  kind: 'pipeline';
+  projectId: string;
+  mrIid?: number;
+  headSha: string;
+}
+
+export type WebhookEvent = MrWebhookEvent | NoteWebhookEvent | PipelineWebhookEvent;

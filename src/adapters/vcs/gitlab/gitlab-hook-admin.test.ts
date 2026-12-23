@@ -72,6 +72,7 @@ const EXPECTED_HOOK_BODY = {
   token: 'sekret',
   merge_requests_events: true,
   note_events: true,
+  pipeline_events: true,
   push_events: false,
   enable_ssl_verification: true,
 };
@@ -144,6 +145,7 @@ void test('listHooks maps GitLab hook fields to the port', async () => {
       url: HOOK_URL,
       mergeRequestsEvents: true,
       noteEvents: false,
+      pipelineEvents: false,
       pushEvents: true,
       enableSslVerification: false,
     },

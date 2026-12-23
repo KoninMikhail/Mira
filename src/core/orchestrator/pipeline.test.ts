@@ -305,7 +305,12 @@ void test('pipeline: red CI dispatches; a manual trigger skips the wait', async 
   });
   await skipHandle(job);
   assert.deepEqual(skipped.published, []);
-  assert.equal(manual.calls[0]?.ci, undefined);
+  assert.deepEqual(manual.calls[0]?.ci, calls[0]?.ci);
+  assert.equal(manual.calls[0]?.reviewKey.promptVersion, 'review.v1');
+  ci.snapshot.jobs[0]!.status = 'running';
+  await skipHandle({ ...job, trigger: 'chatops' });
+  assert.equal(manual.calls.length, 2);
+  assert.equal(manual.calls[1]?.ci, undefined);
 });
 
 void test('pipeline: CI reader errors degrade to an immediate dispatch', async () => {

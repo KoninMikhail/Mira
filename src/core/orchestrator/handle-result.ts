@@ -7,21 +7,28 @@ import type { WorkerFailure, WorkerResult } from '../../contracts/worker/index.t
 import { isPresent } from '../../shared/lib/guards/index.ts';
 import { DESCRIPTION_UPDATED_REPLY } from '../assistant/index.ts';
 import { chatErrorKind, composeChatStatus, replyBody, statusBody } from '../chatops/index.ts';
-import { isExplicitReview } from '../ci/index.ts';
+import { CI_RETRY_MS, isExplicitReview, readiness } from '../ci/index.ts';
 import type { CoreLogger } from '../dispatch/index.ts';
 import type { ProjectPolicy } from '../policy/index.ts';
 import type {
+  CiWatchStore,
   Clock,
   CommandLedger,
   CommandRecord,
   CommandStatus,
   Publisher,
+  PresenceSnapshot,
   StateStore,
   Translator,
+  VcsCiReader,
   VcsReader,
   VcsWriter,
 } from '../ports/index.ts';
-import { pickUnavailableReviewSummary, unavailableReviewResult } from '../unavailable-review.ts';
+import {
+  isUnavailableReview,
+  pickUnavailableReviewSummary,
+  unavailableReviewResult,
+} from '../unavailable-review.ts';
 import { unavailableKindFor } from './unavailable-kind-for.ts';
 
 /** Index is `attempt - 1`: the first retry waits 15 s, the second 60 s. */
@@ -36,6 +43,8 @@ const LOST: WorkerFailure = {
 };
 
 export interface ResultHandlerDeps {
+  ciReader?: VcsCiReader;
+  watches?: CiWatchStore;
   ledger: CommandLedger;
   reader: VcsReader;
   publisher: Publisher;
@@ -107,6 +116,20 @@ function targetFields(record: CommandRecord): Record<string, unknown> {
     mr_iid: record.mrIid,
     discussion_id: discussionId,
   };
+}
+
+async function publicationSnapshot(
+  deps: ResultHandlerDeps,
+  record: CommandRecord,
+): Promise<PresenceSnapshot | undefined> {
+  if (!deps.ciReader)
+    return undefined;
+  try {
+    return await deps.ciReader.getPresenceSnapshot(record.projectId, record.mrIid, record.headSha);
+  } catch {
+    deps.logger.warn('review.readiness.unavailable', targetFields(record));
+    return { description: '', jobs: [], ciUnavailable: true };
+  }
 }
 
 export function createResultHandler(deps: ResultHandlerDeps): ResultHandler {
@@ -183,7 +206,13 @@ export function createResultHandler(deps: ResultHandlerDeps): ResultHandler {
     if (result.outcome.status === 'failed')
       return settleFailure(record, result.outcome.failure, 'failed');
     const refs = await deps.reader.getDiffRefs(record.projectId, record.mrIid);
-    if (headMoved(refs, result.headSha)) {
+    const moved = headMoved(refs, result.headSha);
+    const snapshot = moved
+      ? undefined
+      : await publicationSnapshot(deps, record);
+    const closed = snapshot?.state && snapshot.state !== 'opened';
+    const stale = moved || (snapshot?.headSha && snapshot.headSha !== result.headSha);
+    if (closed || stale) {
       await deps.ledger.finish(
         record.commandId,
         record.attempt,
@@ -200,8 +229,12 @@ export function createResultHandler(deps: ResultHandlerDeps): ResultHandler {
         model: result.model,
         harness_revision: result.harnessRevision,
       });
+    const job = { projectId: record.projectId, mrIid: record.mrIid, headSha: result.headSha };
+    const timedOut = reviewKey?.promptVersion.endsWith('+ci.timeout') === true;
+    const status = snapshot && readiness(snapshot, timedOut);
     await deps.publisher.publish({
-      job: { projectId: record.projectId, mrIid: record.mrIid, headSha: result.headSha },
+      job,
+      ...(status && { readiness: status }),
       result: result.outcome.output,
       freshSummary: explicitReview(record),
     });
@@ -216,6 +249,22 @@ export function createResultHandler(deps: ResultHandlerDeps): ResultHandler {
     }
     if (isPresent(reviewKey))
       await deps.store.record(reviewKey, result.outcome.output);
+    if (deps.watches && status && !isUnavailableReview(result.outcome.output)) {
+      await deps.watches.cancelWait(job);
+      await deps.watches.schedule(
+        {
+          kind: 'review',
+          job: {
+            ...job,
+            verdict: result.outcome.output.verdict,
+            reviewedAt: record.createdAt,
+            timedOut,
+            last: status,
+          },
+        },
+        CI_RETRY_MS,
+      );
+    }
     await deps.ledger.finish(
       record.commandId,
       record.attempt,

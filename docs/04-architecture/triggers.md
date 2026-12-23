@@ -46,7 +46,7 @@ From `src/core/policy/defaults.ts` (matches [../03-reference/policy-config.md](.
 | --- | --- | --- |
 | `open` | `true` | Initial MR state (non-draft) |
 | `ready` | `true` | Draft → ready |
-| `push` | `false` | New commits after a review — **ignored** |
+| `push` | `false` | New commits after a review — one `@mira review` hint, no automatic review |
 | `reopen` | `false` | Reopen an MR |
 | `manual` | `true` | `@mira review` / CLI |
 
@@ -60,15 +60,16 @@ a re-review is deliberate (`manual`) or via `push: true` in the project policy.
 `ROLE=api` serves the webhook. A hook is created by hand, or by Mira itself with
 `MIRA_AUTO_WEBHOOK`:
 
-- `src/entrypoints/api/webhook.ts` — pure parse/normalize;
+- `src/entrypoints/api/parse-webhook-event.ts` — pure parse/normalize;
 - `src/entrypoints/api/server.ts`, `debounce.ts` — the HTTP layer (phase 2).
 
 ### GitLab subscription
 
 - **Merge Request Hook** — open/update/reopen/merge/close;
+- **Pipeline Hook** — wake a pending or published review for a fresh GitLab API read;
 - **Note Hook** — MR comments for ChatOps.
 
-Security: `X-Gitlab-Token`, a fast `200` after enqueue (do not hold the
+Security: `X-Gitlab-Token`, a fast `202` after acceptance (do not hold the
 connection for the duration of the review).
 
 ### Which MR events become a job (`mrEventToJob`)
@@ -87,7 +88,8 @@ flowchart TD
     A -->|merge / close| FIN[Do not review]
 ```
 
-Trigger rules are implemented by `pickMrTrigger` in `webhook.ts` (phase 2).
+Trigger rules are implemented by `pickMrTrigger` in `mr-event-to-job.ts`.
+Even events that do not start a review can wake [CI watches](presence-and-ci-wait.md).
 
 ### Debounce (phase 2)
 
@@ -102,7 +104,9 @@ Module: `src/entrypoints/api/debounce.ts`.
 Giving the bot the Maintainer role is the onboarding signal. When
 `MIRA_AUTO_WEBHOOK=true`, the `api` role reconciles every
 `MIRA_HOOK_RECONCILE_MS` and keeps exactly one Mira hook per project. The hook
-URL is `MIRA_PUBLIC_URL/webhook`, with merge request and note events. Events
+URL is `MIRA_PUBLIC_URL/webhook`, with merge request, pipeline and note events.
+Reconciliation updates existing hooks missing `pipeline_events`. For hand-made
+hooks, enable **Pipeline events** in GitLab. Job and push events are not needed. Events
 that arrive after the bot is removed are dropped. The feature is off by
 default.
 
