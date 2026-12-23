@@ -59,6 +59,30 @@ function canConfirm(
   return !prior.fingerprint || prior.fingerprint === findingId(discussion, bot);
 }
 
+// Apply the same boundaries before local lookup and when a worker result returns.
+// Questions with a trailing mention have no command text after the tag.
+function requestScope(request: string) {
+  const prose = request.replaceAll(/\s+/g, ' ');
+  const reported =
+    /(?:^|[^\p{L}])(?:например|для примера|к примеру|это (?:просто |лишь )?пример|просто пример|пример команды|цитирую|цитата|(?:он|она|они) (?:сказал[аи]?|написал[аи]?|просил[аи]?)|for example|as an example|(?:is|just) an example|sample command|i(?: am|'m) quoting|(?:he|she|they) (?:said|wrote|asked))(?!\p{L})/iu;
+  const quoted = /["«»“”]|^['‘]|['’]$/u.test(request);
+  const discussion = !request || request === '?' || quoted || reported.test(prose);
+  if (discussion)
+    return 'discussion';
+  const conditional =
+    /(?:^|[^\p{L}])(?:если|когда|пока|после|при условии|как только|if|unless|when|once(?! more)|until|after|provided that)(?!\p{L})/iu;
+  if (conditional.test(prose))
+    return 'conditional';
+  const compound =
+    /[;\n]|[.!?]\s+\p{L}|(?:^|[^\p{L}])(?:и|или|но|затем|потом|также|а еще|а ещё|and|or|but|then|also)(?!\p{L})/iu;
+  const clauses = prose
+    .replace(/^(?:пожалуйста|плиз|please|pls), */iu, '')
+    .replace(/, *(?:пожалуйста|плиз|please|pls)[.!?]*$/iu, '');
+  return compound.test(request) || clauses.includes(',')
+    ? 'compound'
+    : 'single';
+}
+
 export async function startIntent(
   note: IncomingMrNote,
   discussion: MrDiscussion | undefined,
@@ -126,7 +150,12 @@ async function lookupIntent(
   deps: HandleMrNoteDeps,
   memory: IntentMemory,
 ): Promise<IntentPlan> {
-  const phrase = memoryPhrase(request);
+  const scope = requestScope(request);
+  if (scope === 'discussion')
+    return { kind: 'continue' };
+  const phrase = scope === 'single'
+    ? memoryPhrase(request)
+    : undefined;
   const rows = await memory.examples(projectId, context);
   const { hit, local, disputed, examples } = searchIntents(phrase, rows, context);
   const source = hit
@@ -204,7 +233,13 @@ export async function proposeIntent(
   if (mute && !fingerprint)
     return { kind: 'notice', key: 'findingOnly' };
   const request = miraRequest(note.body) ?? '';
-  const phrase = memoryPhrase(request);
+  const scope = requestScope(request);
+  const blocked = ['discussion', 'conditional'].includes(scope);
+  if (blocked && !isAnswerIntent(intent))
+    return { kind: 'notice', key: 'clarify' };
+  const phrase = scope === 'single'
+    ? memoryPhrase(request)
+    : undefined;
   const write = ['describe', 'review', 'full_review'].includes(intent);
   const guard = write
     ? await writeGuard(request, phrase, context, deps.intentMemory, turn.projectId, intent)

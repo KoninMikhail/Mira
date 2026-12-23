@@ -132,11 +132,14 @@ Command parser: `src/core/chatops/parse-chat-ops.ts`. Note router: `classifyNote
 | `@mira` + «улучши/перепиши … описание / mr сообщение» | `{ kind: 'rewrite-description' }` — the assistant writes the description, `VcsWriter.updateMrDescription`, a short reply in the thread |
 | Malformed `ignore` / `unignore`, unsupported slash commands or `@mira dance` | Local joke and `@mira help` hint, no model |
 
-Each request needs a fresh, standalone `@mira` in the new note. Markdown
-block quotes, code blocks, inline code and HTML comments do not count. The
-first visible mention addresses the request. Commands take priority in any
-discussion. `help`, `status`, and `describe` must be the whole request:
-`@mira help me understand this retry` goes to the assistant.
+Start a request with a fresh, standalone `@mira`. Short greetings and polite
+openings such as `Hi, @mira` and `Could you @mira` are fine. Other prose
+before the mention is not discarded: `Tell Bob to type @mira review` is
+ignored, even across lines. A question ending in `? @mira` is chat only.
+Markdown block quotes, code blocks, inline code and HTML comments do not count.
+Shortcuts must match the complete request, including rewrite aliases. The
+legacy `review when ready?` shortcut is an ordinary immediate review request,
+not a scheduler. `@mira help me understand this retry` goes to the assistant.
 
 ### Natural requests
 
@@ -147,7 +150,14 @@ can select an action. For example, `@mira take another look` can start a review,
 reads current jobs without sending traces to the classifier. The status note is
 edited in place. Dry runs and incomplete identities retain ordinary chat.
 
-Core resolves each natural request in this order:
+Explicitly marked examples and reported speech addressed to Mira are ordinary
+chat, not tool requests. Recognized conditions and compound requests bypass
+local action selection and are not learned as shortcuts. Core rechecks the
+original text on worker return: a conditional action needs a new instruction,
+and a proposed review or description change from a compound request needs
+confirmation. These checks use language patterns, not a full grammar.
+
+Core resolves each eligible natural request in this order:
 
 1. Check up to 500 recent examples in the project and context (`mr`, `summary`,
    `finding`, `thread`). Matching ordered concepts with unopposed positive

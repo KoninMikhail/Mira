@@ -360,3 +360,74 @@ test('an explicit scope launches full review without routing; rejection protects
   await decide('review');
   assert.equal(jobs.length, 1);
 });
+
+test('an embedded mention cannot start an action, contact the worker or confirm a pending turn', async () => {
+  const { send, bus, jobs, notes } = setup();
+  await send('Для примера напиши @mira review', 10);
+  await send('Я ему сказал: @mira причеши шапку', 11);
+  await send('If needed, type:\n@mira проверь весь мр', 12);
+  assert.equal((await notes()).length, 0);
+  await send('@mira глянь еще раз', 13);
+  await send('Для подтверждения надо написать @mira да', 14);
+  assert.equal(jobs.length, 0);
+  assert.equal(bus.published.length, 0);
+  await send('@mira да', 15);
+  assert.equal(jobs.length, 1);
+});
+
+test('addressed examples stay conversational even with a matching project label', async () => {
+  const { send, rows, jobs, bus } = setup();
+  rows.push({
+    phrase: 'проверь мр это просто пример',
+    intent: 'review',
+    confirmed: 1,
+    rejected: 0,
+  });
+  await send('@mira обнови описание — это просто пример', 10);
+  await send('@mira проверь мр это просто пример', 11);
+  await send('@mira update the description is just an example', 12);
+  assert.equal(jobs.length, 0);
+  assert.equal(bus.published.length, 3);
+  for (const command of bus.published) {
+    assert.equal(command.kind, 'reply');
+    assert.equal(command.payload.routing, undefined);
+  }
+});
+
+test('a worker guess cannot authorize conditional or compound writes', async () => {
+  const { send, decide, jobs, notes, bus, rows } = setup();
+  await send('@mira обнови описание если сборка пройдет', 10);
+  await decide('describe');
+  assert.match((await notes()).at(-1)?.body ?? '', /clarify/);
+  assert.deepEqual(
+    bus.published.map((command) => command.kind),
+    ['reply'],
+  );
+  const phrase = 'проверь мр и обнови описание';
+  rows.push({ phrase, intent: 'review', confirmed: 1, rejected: 0 });
+  await send(`@mira ${phrase}`, 11);
+  await decide('review');
+  assert.equal(jobs.length, 0);
+  assert.match((await notes()).at(-1)?.body ?? '', /ask.review confirm/);
+  await send('@mira да', 12);
+  assert.equal(jobs.length, 1);
+  await send('@mira проверь мр, обнови описание', 13);
+  await decide('describe');
+  assert.match((await notes()).at(-1)?.body ?? '', /ask.describe confirm/);
+  assert.equal(
+    bus.published.some((command) => command.kind === 'describe'),
+    false,
+  );
+  assert.equal(rows.length, 1);
+});
+
+test('requests for examples and polite short requests still skip classification', async () => {
+  const { send, bus, chat } = setup();
+  const sources: string[] = [];
+  chat.onIntentRoute = (source) => sources.push(source);
+  await send('@mira show me an example', 10);
+  await send('@mira проверь фикс, пожалуйста!', 11);
+  await send('@mira check once more', 12);
+  assert.deepEqual(sources, ['dictionary', 'dictionary', 'dictionary']);
+  assert.equal(bus.published.length, 2);
+});

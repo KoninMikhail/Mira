@@ -16,9 +16,11 @@ const REVIEW_REQUEST =
 const REVIEW_MODIFIER =
   /^(?:новое|полное|повторное|ещё|еще|раз|пожалуйста|сделай|проведи|запусти|run|a|new|full|another|code)$/u;
 
-/** Rewrite-the-MR-description intent: verb + description/MR message. */
-const REWRITE_DESCRIPTION =
-  /^(?:(?:пожалуйста|please)[,\s]+)?(?:улучши|перепиши|обнови|поправь|отредактируй|напиши|rewrite|improve|update|edit)[,\s].{0,80}(?:описани|description|(?:mr|мр|merge[ -]?request).{0,24}сообщен|сообщен.{0,24}(?:mr|мр|merge[ -]?request))/iu;
+// Only complete shortcuts are commands. Additional prose needs intent routing.
+const REWRITE_RU =
+  /^(?:пожалуйста,? )?(?:улучши|перепиши|обнови|поправь|отредактируй|напиши) (?:(?:мое |моё )?описание(?: (?:mr|мр|мержа))?|(?:мой )?(?:mr|мр) сообщение|сообщение (?:mr|мр))(?: под текущий (?:diff|дифф))?[.!]?$/iu;
+const REWRITE_EN =
+  /^(?:please,? )?(?:rewrite|improve|update|edit) (?:(?:the|this|my) )?(?:(?:mr|merge[ -]?request) )?description[.!]?$/iu;
 
 /**
  * Parse the first `@mira` command in a note body. A bare mention with no
@@ -50,7 +52,8 @@ export function parseRequestCommand(afterMention: string): ChatOpsCommand | unde
     return parseFingerprintCommand('unignore', tokens);
 
   // Do not mistake a question or a refusal for an imperative shortcut.
-  const scheduledRequest = /^review\s+when\s+ready\?(?:\r?\n|$)/iu.test(afterMention);
+  const request = afterMention.replaceAll(/\s+/g, ' ');
+  const scheduledRequest = /^review when ready\?(?: appreciate it[.!]?)?$/iu.test(request);
   const question = afterMention.includes('?') && !scheduledRequest;
   const negated = /(?:^|\s)(?:не|нет|not|never|don't|no)(?:\s|[,.!]|$)/iu.test(afterMention);
   if (question || negated)
@@ -75,7 +78,8 @@ export function parseRequestCommand(afterMention: string): ChatOpsCommand | unde
       full: lowered.some((word) => ['--full', 'full', 'полное', 'целиком'].includes(word)),
     };
 
-  if (REWRITE_DESCRIPTION.test(afterMention))
+  const rewrite = REWRITE_RU.test(request) || REWRITE_EN.test(request);
+  if (rewrite)
     return { kind: 'rewrite-description' };
 
   return undefined;
@@ -99,7 +103,7 @@ function isReviewCommand(first: string, lowered: string[]): boolean {
 }
 
 function stripTokenPunctuation(token: string): string {
-  return token.replaceAll(/^[^\p{L}\p{N}-]+|[^\p{L}\p{N}-]+$/gu, '');
+  return token.replace(/[,!.]+$/, '');
 }
 
 function parseFingerprintCommand(

@@ -4,6 +4,31 @@ import { describe, it } from 'node:test';
 import { parseChatOps } from './parse-chat-ops.ts';
 
 describe('parseChatOps', () => {
+  it('never executes examples, reported commands or partial rewrites', () => {
+    for (const body of [
+      'Для примера напиши @mira review',
+      'В инструкции сказано:\n@mira review',
+      'Alice said @mira ignore deadbeef',
+      'Do not type @mira describe',
+      '@mira обнови описание — это просто пример',
+      '@mira перепиши описание если билд прошел',
+      '@mira update the description and run a review',
+      '@mira обнови описание\nя просто цитирую',
+      '@mira «review»',
+      '@mira "describe"',
+      '@mira review when ready?\nThis is just an example.',
+    ])
+      assert.equal(parseChatOps(body), undefined, body);
+  });
+
+  it('keeps polite direct requests and complete rewrites', () => {
+    assert.deepEqual(parseChatOps('Привет, @mira review!'), { kind: 'review', full: false });
+    assert.deepEqual(parseChatOps('Please @mira update the description.'), {
+      kind: 'rewrite-description',
+    });
+    assert.deepEqual(parseChatOps('@mira, обнови описание MR!'), { kind: 'rewrite-description' });
+  });
+
   it('parses plain @mira review', () => {
     assert.deepEqual(parseChatOps('@mira review'), {
       kind: 'review',

@@ -1,5 +1,10 @@
 import { MIRA_MENTION } from './constants.ts';
 
+// Do not discard a narrator, condition or negation before a mention. A greeting
+// and an optional polite lead-in are the only prose allowed before a command.
+const DIRECT_OPENING =
+  /^(?:(?:hi|hey|hello|thanks(?: for the update)?|привет|спасибо|добрый день|доброе утро)[,!.]? ?)?(?:please|could you|can you|пожалуйста|плиз|можешь)?[,!]?$/iu;
+
 /** Only the routing view is masked. The assistant still gets the original question and snippets. */
 function visibleProse(body: string): string {
   const prose: string[] = [];
@@ -58,6 +63,9 @@ export function miraRequest(body: string): string | undefined {
   // A trailing tag addresses a question, never a command from before the tag.
   if (!request && before.endsWith('?'))
     return '?';
+  const opening = before.replaceAll(/\s+/g, ' ');
+  if (before && !DIRECT_OPENING.test(opening))
+    return undefined;
   // A bare mention on a separate line does not hide the addressed command below.
   return request
     .replace(/^@mira(?=\s|$)/i, '')
