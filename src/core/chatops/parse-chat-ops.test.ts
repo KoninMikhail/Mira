@@ -105,6 +105,31 @@ describe('parseChatOps', () => {
     });
   });
 
+  it('parses help, status and describe only as the whole request', () => {
+    assert.deepEqual(parseChatOps('@mira help'), { kind: 'help' });
+    assert.deepEqual(parseChatOps('@mira Status!'), { kind: 'status' });
+    assert.deepEqual(parseChatOps('@mira describe'), { kind: 'rewrite-description' });
+    assert.equal(parseChatOps('@mira help me understand this'), undefined);
+    assert.equal(parseChatOps('@mira status of the cache layer'), undefined);
+  });
+
+  it('parses unignore with fingerprint', () => {
+    assert.deepEqual(parseChatOps('@mira unignore deadbeef'), {
+      kind: 'unignore',
+      fingerprint: 'deadbeef',
+    });
+    assert.equal(parseChatOps('@mira unignore'), undefined);
+  });
+
+  it('asks for help on a bare mention', () => {
+    assert.deepEqual(parseChatOps('@mira'), { kind: 'help' });
+    assert.deepEqual(parseChatOps('thanks\n@MIRA  \n'), { kind: 'help' });
+  });
+
+  it('prefers a real command over a bare mention on another line', () => {
+    assert.deepEqual(parseChatOps('@mira\n@mira review'), { kind: 'review', full: false });
+  });
+
   it('does not match @mirage or @mirabot', () => {
     assert.equal(parseChatOps('@mirage review'), undefined);
     assert.equal(parseChatOps('@mirabot review'), undefined);

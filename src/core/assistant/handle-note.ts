@@ -6,6 +6,7 @@ import { isPresent } from '../../shared/lib/guards/index.ts';
 import {
   classifyNote,
   composeChatStatus,
+  replyBody,
   statusBody,
   type ChatOpsCommand,
   type ChatQueuedKind,
@@ -13,8 +14,15 @@ import {
 } from '../chatops/index.ts';
 import type { AssistantChannel, AssistantDispatch } from '../dispatch/index.ts';
 import type { ReviewJob } from '../domain/index.ts';
+import type { ReviewStatusQuery } from '../operator/index.ts';
 import type { ProjectPolicy } from '../policy/index.ts';
-import type { IgnoreStore, MrDiscussion, Translator, VcsWriter } from '../ports/index.ts';
+import type {
+  CommandLedger,
+  IgnoreStore,
+  MrDiscussion,
+  Translator,
+  VcsWriter,
+} from '../ports/index.ts';
 import { threadMessages } from './thread-messages.ts';
 import { postChatStatus, updateChatStatus } from './write-chat-status.ts';
 
@@ -40,6 +48,9 @@ export interface IncomingMrNote {
 export interface HandleMrNoteDeps {
   enqueueReview: (job: ReviewJob) => Promise<unknown>;
   ignoreStore: IgnoreStore;
+  /** Read-only inputs for `@mira status`. */
+  reviewStatus: Pick<ReviewStatusQuery, 'listReviews'>;
+  commandLedger: Pick<CommandLedger, 'listActive'>;
   writer: VcsWriter;
   resolvePolicy: (projectId: string) => ProjectPolicy;
   resolveModel: (projectId: string, policy: ProjectPolicy) => string;
@@ -55,6 +66,8 @@ export interface HandleMrNoteDeps {
 
 export const DESCRIPTION_UPDATED_REPLY =
   'Переписала описание MR. Открой шапку запроса — если надо иначе, скажи.';
+
+const STATUS_ACTIVE_LIMIT = 20;
 
 /**
  * Handle one MR note. Commands enqueue or mute; chat and description rewrites
@@ -164,6 +177,82 @@ async function postStatus(
   }
 }
 
+async function postChatAnswer(
+  note: IncomingMrNote,
+  discussion: MrDiscussion | undefined,
+  deps: HandleMrNoteDeps,
+  text: string,
+): Promise<void> {
+  const body = replyBody(text);
+  if (!deps.publishReplies) {
+    deps.logger.info('chatops.answer.dry_run', {
+      project_id: note.projectId,
+      mr_iid: note.mrIid,
+      body,
+    });
+    return;
+  }
+
+  try {
+    await postChatStatus(deps.writer, {
+      projectId: note.projectId,
+      mrIid: note.mrIid,
+      discussionId: discussionIdOf(note, discussion),
+      body,
+    });
+  } catch (cause) {
+    deps.logger.error('chatops.answer.post_failed', {
+      project_id: note.projectId,
+      mr_iid: note.mrIid,
+      error: cause instanceof Error
+        ? cause.message
+        : String(cause),
+    });
+  }
+}
+
+async function answerStatus(
+  note: IncomingMrNote,
+  discussion: MrDiscussion | undefined,
+  deps: HandleMrNoteDeps,
+): Promise<void> {
+  const policy = deps.resolvePolicy(note.projectId);
+  try {
+    const [reviews, active] = await Promise.all([
+      deps.reviewStatus.listReviews({
+        projectId: note.projectId,
+        mrIid: note.mrIid,
+        limit: 1,
+      }),
+      deps.commandLedger.listActive(note.projectId, note.mrIid, STATUS_ACTIVE_LIMIT),
+    ]);
+    const text = composeChatStatus(
+      deps.translator,
+      { kind: 'status', running: active.length, lastReview: reviews[0] },
+      policy.locale,
+    );
+    await postChatAnswer(note, discussion, deps, text);
+  } catch (cause) {
+    deps.logger.error('chatops.status.failed', {
+      project_id: note.projectId,
+      mr_iid: note.mrIid,
+      error: cause instanceof Error
+        ? cause.message
+        : String(cause),
+    });
+    await postChatAnswer(
+      note,
+      discussion,
+      deps,
+      composeChatStatus(
+        deps.translator,
+        { kind: 'error', error: 'generic', model: modelOf(note, deps) },
+        policy.locale,
+      ),
+    );
+  }
+}
+
 async function editStatus(
   note: IncomingMrNote,
   deps: HandleMrNoteDeps,
@@ -223,6 +312,41 @@ async function dispatchCommand(
       fingerprint: command.fingerprint,
     });
 
+    return;
+  }
+
+  if (command.kind === 'unignore') {
+    await deps.ignoreStore.unignore(note.projectId, note.mrIid, command.fingerprint);
+    const policy = deps.resolvePolicy(note.projectId);
+    await postStatus(
+      note,
+      discussion,
+      deps,
+      composeChatStatus(deps.translator, { kind: 'unignore' }, policy.locale),
+    );
+
+    deps.logger.info('chatops.unignore', {
+      project_id: note.projectId,
+      mr_iid: note.mrIid,
+      fingerprint: command.fingerprint,
+    });
+
+    return;
+  }
+
+  if (command.kind === 'help') {
+    const policy = deps.resolvePolicy(note.projectId);
+    await postChatAnswer(
+      note,
+      discussion,
+      deps,
+      composeChatStatus(deps.translator, { kind: 'help' }, policy.locale),
+    );
+    return;
+  }
+
+  if (command.kind === 'status') {
+    await answerStatus(note, discussion, deps);
     return;
   }
 

@@ -1,5 +1,6 @@
 {
   "modelFallback": "the model",
+  "help": "Mira commands in this MR:\n- `@mira review` — review the current commit; `--full` for a full pass\n- `@mira describe` — rewrite the MR description\n- `@mira ignore <fingerprint>` — hide a finding\n- `@mira unignore <fingerprint>` — show a hidden finding again\n- `@mira status` — what is running and when the last review ran\n- `@mira help` — this list\n\nQuestions in a Mira thread and `@mira` mentions with text still get an answer.",
   "queued": {
     "reply": [
       "Got the tag. You are queued; I am calling {{model}} and already putting the kettle on for the answer.",
@@ -121,6 +122,17 @@
     "Finding on holiday. Let it rest until you call it back.",
     "Contact. Quiet mode on. Review alive, this item not."
   ],
+  "unignore": [
+    "Finding is back on the list. It shows up in the summary again if it is found.",
+    "Mute lifted. The finding is on the radar again; the argument is yours now.",
+    "Quiet mode off. The item is back on the list, the rest stays as it was."
+  ],
+  "status": {
+    "idle": "Nothing is running right now.",
+    "running": "Commands in progress: {{count}}.",
+    "lastReview": "Last review: {{createdAt}}, commit {{headSha}}, verdict {{verdict}}.",
+    "noReview": "No review is recorded for this MR yet."
+  },
   "alreadyRunning": [
     "A review for this commit is already running. I will not start a twin.",
     "The queue said this already exists. Wait for the current pass; one summary is enough.",

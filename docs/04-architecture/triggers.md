@@ -110,8 +110,8 @@ default.
 
 ## Option C — ChatOps and the assistant (phase 2+)
 
-Command parser: `src/core/chatops/parse.ts`. Note router: `classifyNote` in
-`src/core/chatops/classify.ts` (deterministic, no LLM).
+Command parser: `src/core/chatops/parse-chat-ops.ts`. Note router: `classifyNote` in
+`src/core/chatops/classify-note.ts` (deterministic, no LLM).
 
 ### Commands
 
@@ -121,10 +121,17 @@ Command parser: `src/core/chatops/parse.ts`. Note router: `classifyNote` in
 | `@mira review --full` | `{ kind: 'review', full: true }` — the scope is the full MR |
 | `@mira ревью` / «давай новое ревью» and other imperatives around `ревью`/`review` | The same `{ kind: 'review' }` |
 | `@mira ignore <fingerprint>` | `IgnoreStore.ignore` — do not publish the finding again |
+| `@mira unignore <fingerprint>` | `IgnoreStore.unignore` — publish the finding again |
+| `@mira status` | `{ kind: 'status' }` — a reply from the store, no model: commands in flight for the MR and the last recorded review (`ReviewStatusQuery.listReviews`, `CommandLedger.listActive`) |
+| `@mira help` | `{ kind: 'help' }` — a reply with the command list, no model. A bare `@mira` with nothing after it gets the same reply |
+| `@mira describe` | `{ kind: 'rewrite-description' }` — same as the natural-language rewrite below |
 | `@mira` + «улучши/перепиши … описание / mr сообщение» | `{ kind: 'rewrite-description' }` — the assistant writes the description, `VcsWriter.updateMrDescription`, a short reply in the thread |
 
 Commands **always** win (including inside a Mira thread). The router does not
-use an LLM.
+use an LLM. `help`, `status`, and `describe` match only when they are the whole
+request (`@mira help me` is a question for the assistant). `help`, `status`,
+`unignore`, and the bare mention answer in the thread with `<!-- mira:reply -->`
+and do not call the model.
 
 ### Dialogue (→ assistant, not a `ReviewJob`)
 

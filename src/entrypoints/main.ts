@@ -193,6 +193,7 @@ async function main(): Promise<void> {
 
     const autoWebhook = readAutoWebhookSettings(process.env, config.gitlab.webhookSecret);
     const membership = new MembershipCache();
+    const statusQuery = await createStatusQuery();
 
     if (autoWebhook) {
       logger.info('hooks.reconcile.start', {
@@ -225,6 +226,8 @@ async function main(): Promise<void> {
           void handleMrNote(note, {
             enqueueReview: (job: ReviewJob) => queue.enqueue(job),
             ignoreStore: store,
+            reviewStatus: statusQuery,
+            commandLedger: bridge.ledger,
             writer,
             resolvePolicy: policyFor,
             resolveModel: (projectId, policy) => bridge.selectRoute(projectId, policy).model,
@@ -252,7 +255,7 @@ async function main(): Promise<void> {
         operatorMcp: createOperatorMcpHandler({
           adminToken: process.env['MIRA_ADMIN_TOKEN'] ?? '',
           deps: {
-            status: await createStatusQuery(),
+            status: statusQuery,
             editor,
             livePolicy,
             secrets: () => secrets.status(),

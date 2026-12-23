@@ -19,8 +19,8 @@ const REWRITE_DESCRIPTION =
   /(?:улучш|перепиш|обнов|поправ|отредактир|напиш|rewrite|improve|update|edit).{0,80}(?:описани|description|(?:mr|мр|merge[ -]?request).{0,24}сообщен|сообщен.{0,24}(?:mr|мр|merge[ -]?request))/iu;
 
 /**
- * Parse the first `@mira` command in a note body.
- * Returns `undefined` when no valid command is found.
+ * Parse the first `@mira` command in a note body. A bare mention with no
+ * other command asks for `help`. Returns `undefined` when no command is found.
  */
 export function parseChatOps(noteBody: string): ChatOpsCommand | undefined {
   const lines = noteBody.split(/\r?\n/);
@@ -30,7 +30,20 @@ export function parseChatOps(noteBody: string): ChatOpsCommand | undefined {
     if (parsed)
       return parsed;
   }
+
+  if (lines.some(isBareMention))
+    return { kind: 'help' };
+
   return undefined;
+}
+
+function isBareMention(line: string): boolean {
+  const match = MIRA_MENTION.exec(line);
+
+  if (!match)
+    return false;
+
+  return line.slice(match.index + match[0].length).trim().length === 0;
 }
 
 function parseChatOpsLine(line: string): ChatOpsCommand | undefined {
@@ -52,7 +65,23 @@ function parseChatOpsLine(line: string): ChatOpsCommand | undefined {
     return undefined;
 
   if (first === 'ignore')
-    return parseIgnoreCommand(tokens);
+    return parseFingerprintCommand('ignore', tokens);
+
+  if (first === 'unignore')
+    return parseFingerprintCommand('unignore', tokens);
+
+  if (tokens.length === 1) {
+    const keyword = stripTokenPunctuation(first);
+
+    if (keyword === 'help')
+      return { kind: 'help' };
+
+    if (keyword === 'status')
+      return { kind: 'status' };
+
+    if (keyword === 'describe')
+      return { kind: 'rewrite-description' };
+  }
 
   if (isReviewCommand(first, lowered, afterMention))
     return { kind: 'review', full: lowered.includes('--full') };
@@ -82,7 +111,10 @@ function stripTokenPunctuation(token: string): string {
   return token.replaceAll(/^[^\p{L}\p{N}-]+|[^\p{L}\p{N}-]+$/gu, '');
 }
 
-function parseIgnoreCommand(tokens: string[]): ChatOpsCommand | undefined {
+function parseFingerprintCommand(
+  kind: 'ignore' | 'unignore',
+  tokens: string[],
+): ChatOpsCommand | undefined {
   if (tokens.length < 2)
     return undefined;
 
@@ -94,5 +126,5 @@ function parseIgnoreCommand(tokens: string[]): ChatOpsCommand | undefined {
   if (tokens.length > 2)
     return undefined;
 
-  return { kind: 'ignore', fingerprint };
+  return { kind, fingerprint };
 }

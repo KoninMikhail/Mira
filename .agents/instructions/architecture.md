@@ -70,7 +70,8 @@ Details: [`review-pipeline.md`](../../docs/04-architecture/review-pipeline.md),
 
 A note hook goes to `classifyNote` (`core/chatops`):
 - `@mira review` (and Russian aliases) queues a review;
-- `@mira ignore` mutes Mira;
+- `@mira ignore` / `unignore` mute or unmute a finding; `help`, `status`, and a bare `@mira` answer from
+  a deterministic reply with no model call;
 - rewrite-description becomes a `describe` command;
 - a dialogue in a Mira thread or a root `@mira` becomes a `reply` command. It is not a `ReviewJob`.
 

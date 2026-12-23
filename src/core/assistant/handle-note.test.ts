@@ -2,11 +2,18 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { findingMarker, STATUS_MARKER } from '../chatops/index.ts';
+import { sampleReviewCommand } from '../../contracts/worker/fixtures.ts';
+import { findingMarker, REPLY_MARKER, STATUS_MARKER } from '../chatops/index.ts';
 import type { AssistantDispatch } from '../dispatch/index.ts';
 import type { ReviewJob } from '../domain/index.ts';
+import type { StoredReview } from '../operator/index.ts';
 import { defaultProjectPolicy } from '../policy/index.ts';
-import { FakeIgnoreStore, FakeTranslator, FakeVcsWriter } from '../ports/fakes/index.ts';
+import {
+  FakeIgnoreStore,
+  FakeTranslator,
+  FakeVcsWriter,
+  InMemoryCommandLedger,
+} from '../ports/fakes/index.ts';
 import type { MrDiscussion } from '../ports/index.ts';
 import type { HandleMrNoteDeps, IncomingMrNote } from './handle-note.ts';
 import { DESCRIPTION_UPDATED_REPLY, handleMrNote } from './handle-note.ts';
@@ -19,13 +26,35 @@ function translator(): FakeTranslator {
   return new FakeTranslator()
     .setText('ru', 'chatops', 'modelFallback', 'модельке')
     .setText('ru', 'chatops', 'errorFooter', 'Тегни снова.')
+    .setText('ru', 'chatops', 'help', 'Команды Mira: review, ignore.')
+    .setText('ru', 'chatops', 'status.idle', 'Сейчас ничего не запущено.')
+    .setText('ru', 'chatops', 'status.running', 'В работе: {{count}}.')
+    .setText('ru', 'chatops', 'status.noReview', 'Ревью ещё не записано.')
+    .setText(
+      'ru',
+      'chatops',
+      'status.lastReview',
+      'Последнее ревью: {{createdAt}}, коммит {{headSha}}, вердикт {{verdict}}.',
+    )
     .setList('ru', 'chatops', 'queued.reply', ['Зову {{model}}.'])
     .setList('ru', 'chatops', 'queued.review', ['Ревью через {{model}}.'])
     .setList('ru', 'chatops', 'queued.rewrite', ['Описание через {{model}}.'])
     .setList('ru', 'chatops', 'ignore', ['Спрятала замечание.'])
+    .setList('ru', 'chatops', 'unignore', ['Вернула замечание.'])
     .setList('ru', 'chatops', 'alreadyRunning', ['Уже крутится.'])
     .setList('ru', 'chatops', 'error.generic', ['Сломалось.']);
 }
+
+const storedReview: StoredReview = {
+  projectId: 'group/app',
+  mrIid: 7,
+  headSha: 'f00dfacecafe1234',
+  promptVersion: 'review.v5',
+  partitionVersion: 'single.v1',
+  verdict: 'risks',
+  summary: 'two issues',
+  createdAt: '2026-06-21T11:00:00.000Z',
+};
 
 function baseNote(overrides: Partial<IncomingMrNote> = {}): IncomingMrNote {
   const note: IncomingMrNote = {
@@ -41,7 +70,13 @@ function baseNote(overrides: Partial<IncomingMrNote> = {}): IncomingMrNote {
 }
 
 function makeDeps(
-  overrides: { writer?: FakeVcsWriter; dispatch?: AssistantDispatch } = {},
+  overrides: {
+    writer?: FakeVcsWriter;
+    dispatch?: AssistantDispatch;
+    reviews?: StoredReview[];
+    reviewsError?: boolean;
+    ledger?: InMemoryCommandLedger;
+  } = {},
 ): HandleMrNoteDeps & {
   writer: FakeVcsWriter;
   jobs: ReviewJob[];
@@ -63,6 +98,13 @@ function makeDeps(
       return true;
     },
     ignoreStore: new FakeIgnoreStore(),
+    reviewStatus: {
+      listReviews: () =>
+        overrides.reviewsError
+          ? Promise.reject(new Error('db down'))
+          : Promise.resolve(overrides.reviews ?? []),
+    },
+    commandLedger: overrides.ledger ?? new InMemoryCommandLedger(),
     writer,
     resolvePolicy: () => defaultProjectPolicy,
     resolveModel: () => 'claude-sonnet-4-5',
@@ -100,6 +142,76 @@ describe('handleMrNote', () => {
     assert.equal(ignoreDeps.calls.length, 0);
     const ignoreNotes = await ignoreDeps.writer.listNotes('group/app', 7);
     assert.match(ignoreNotes[0]?.body ?? '', /Спрятала замечание/);
+  });
+
+  it('answers help and a bare mention with the command list, without the model', async () => {
+    for (const body of ['@mira help', '@mira', 'hi @mira']) {
+      const deps = makeDeps();
+      await handleMrNote(baseNote({ body }), deps);
+      assert.equal(deps.jobs.length, 0, body);
+      assert.equal(deps.calls.length, 0, body);
+      const notes = await deps.writer.listNotes('group/app', 7);
+      assert.equal(notes.length, 1, body);
+      assert.equal(notes[0]?.body, `${REPLY_MARKER}\n\nКоманды Mira: review, ignore.`);
+    }
+  });
+
+  it('keeps free-form questions with the worker chat', async () => {
+    const deps = makeDeps();
+    await handleMrNote(baseNote({ body: '@mira help me understand this retry loop' }), deps);
+    assert.equal(deps.calls.length, 1);
+    assert.equal(deps.calls[0]?.channel, 'root');
+  });
+
+  it('unignores a fingerprint through the ignore store', async () => {
+    const deps = makeDeps();
+    await deps.ignoreStore.ignore('group/app', 7, 'deadbeef');
+    await handleMrNote(baseNote({ body: '@mira unignore deadbeef' }), deps);
+    assert.equal((await deps.ignoreStore.ignored('group/app', 7)).has('deadbeef'), false);
+    assert.equal(deps.calls.length, 0);
+    const notes = await deps.writer.listNotes('group/app', 7);
+    assert.match(notes[0]?.body ?? '', /Вернула замечание/);
+  });
+
+  it('answers status from the store: running commands and the last review', async () => {
+    const ledger = new InMemoryCommandLedger();
+    const command = sampleReviewCommand();
+    await ledger.insert({ ...command, target: { ...command.target, mrIid: 7 } }, {}, NOW);
+    const deps = makeDeps({ ledger, reviews: [storedReview] });
+    await handleMrNote(baseNote({ body: '@mira status' }), deps);
+    assert.equal(deps.calls.length, 0);
+    const notes = await deps.writer.listNotes('group/app', 7);
+    assert.equal(
+      notes[0]?.body,
+      [
+        REPLY_MARKER,
+        '',
+        'В работе: 1.',
+        'Последнее ревью: 2026-06-21T11:00:00.000Z, коммит f00dface, вердикт risks.',
+      ].join('\n'),
+    );
+  });
+
+  it('answers status with idle and no-review lines when the store is empty', async () => {
+    const deps = makeDeps();
+    await handleMrNote(baseNote({ body: '@mira status' }), deps);
+    const notes = await deps.writer.listNotes('group/app', 7);
+    assert.equal(
+      notes[0]?.body,
+      `${REPLY_MARKER}\n\nСейчас ничего не запущено.\nРевью ещё не записано.`,
+    );
+  });
+
+  it('answers status with a generic error and logs when the store read fails', async () => {
+    const deps = makeDeps({ reviewsError: true });
+    await handleMrNote(baseNote({ body: '@mira status' }), deps);
+    assert.equal(deps.calls.length, 0);
+    assert.equal(
+      deps.logs.some((entry) => entry.message === 'chatops.status.failed'),
+      true,
+    );
+    const notes = await deps.writer.listNotes('group/app', 7);
+    assert.match(notes[0]?.body ?? '', /Сломалось\./);
   });
 
   it('enqueues a Russian review alias without chatting', async () => {
