@@ -1,6 +1,6 @@
 # Mira review bot — two images from one build:
 #   target core   → api | orchestrator (no git, no model SDKs, no Cursor CLI)
-#   target worker → the stateless model worker (git + SDKs, no pg)
+#   target worker-api → the stateless model worker (git + SDKs, no pg)
 # See docs/05-operations/deployment.md §2.
 
 FROM node:26-bookworm-slim AS build
@@ -28,7 +28,7 @@ EXPOSE 8080
 ENTRYPOINT ["/app/deploy/entrypoint.sh"]
 
 # ── worker: stateless model execution ───────────────────────────────────────
-FROM node:26-bookworm-slim AS worker
+FROM node:26-bookworm-slim AS worker-api
 RUN apt-get update \
   && apt-get install -y --no-install-recommends git ca-certificates \
   && rm -rf /var/lib/apt/lists/*

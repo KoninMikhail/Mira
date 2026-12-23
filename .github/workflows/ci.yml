@@ -87,14 +87,14 @@ jobs:
           push: false
           tags: mira-review-bot:core
 
-      - name: Build worker image
+      - name: Build worker-api image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: deploy/Dockerfile
-          target: worker
+          target: worker-api
           push: false
-          tags: mira-review-bot:worker
+          tags: mira-review-bot:worker-api
           load: true
 
       - name: Build CLI worker images
@@ -102,8 +102,8 @@ jobs:
           set -euo pipefail
           for cli in opencode claude cursor codex; do
             docker build \
-              --build-arg WORKER_IMAGE=mira-review-bot:worker \
+              --build-arg WORKER_IMAGE=mira-review-bot:worker-api \
               -f "deploy/cli-workers/${cli}/Dockerfile" \
-              -t "mira-review-bot:worker-${cli}" \
+              -t "mira-review-bot:worker-cli-${cli}" \
               .
           done

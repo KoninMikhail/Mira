@@ -15,4 +15,5 @@ The next file is `003-<slug>.md`.
 | # | Title | Status | File |
 | --- | --- | --- | --- |
 | 001 | Shared helpers are their own layer | Accepted | [001-shared-helper-layer.md](./001-shared-helper-layer.md) |
-| 002 | One published image per agent CLI | Accepted | [002-cli-worker-images.md](./002-cli-worker-images.md) |
+| 002 | One published image per agent CLI | Superseded by 003 (names) | [002-cli-worker-images.md](./002-cli-worker-images.md) |
+| 003 | Name the API worker image and build CLI images on it | Accepted | [003-worker-api-and-cli-images.md](./003-worker-api-and-cli-images.md) |

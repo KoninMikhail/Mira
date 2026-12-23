@@ -83,7 +83,7 @@ The worker loads one directory: `MIRA_HARNESS_DIR`, or the built-in `harness/` w
 `harness.yml` maps model ids to packs; a pack may `extends` another. Resolution is pure
 (`src/worker/harness/`); the filesystem reader is `src/adapters/harness/fs/`.
 `ENGINE_FACTORIES` in `src/entrypoints/worker/providers.ts` maps `WORKER_ENGINE` to a runner,
-including the generic `cli` engine. Published CLI images, one per agent CLI, are in `deploy/cli-workers/` ([ADR 002](../../docs/04-architecture/adr/002-cli-worker-images.md)). Core is harness-agnostic: the review key is `review.v5`
+including the generic `cli` engine. Published CLI images, one per agent CLI, are in `deploy/cli-workers/` ([ADR 003](../../docs/04-architecture/adr/003-worker-api-and-cli-images.md)). Core is harness-agnostic: the review key is `review.v5`
 (plus a CI suffix) and core logs `review.harness`. Project policy still holds triggers,
 strictness, globs, and the model id. Chunk budget and attempts are pack keys.
 `review.mode: agent` makes one call per MR on engines with workspace access; packs are

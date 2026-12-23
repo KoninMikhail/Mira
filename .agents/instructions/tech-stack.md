@@ -56,12 +56,12 @@ Config is validated at startup, so a bad value stops the process before it serve
 
 One `deploy/Dockerfile`, two targets on `node:26`:
 - `core`: no git, model SDKs removed, keeps `pg`.
-- `worker`: git and model SDKs, no `pg`.
+- `worker-api`: git and model SDKs, no `pg`.
 
-CLI workers, one image per CLI, live in `deploy/cli-workers/` and build `FROM` `worker`:
-`worker-opencode`, `worker-claude`, `worker-cursor`, `worker-codex`.
+CLI workers, one image per CLI, live in `deploy/cli-workers/` and build `FROM` `worker-api`:
+`worker-cli-opencode`, `worker-cli-claude`, `worker-cli-cursor`, `worker-cli-codex`.
 
-GitHub Actions CI runs on PRs and `main`: typecheck, format check, lint, test, and local builds of `core`, `worker`, and the four CLI images without pushing.
+GitHub Actions CI runs on PRs and `main`: typecheck, format check, lint, test, and local builds of `core`, `worker-api`, and the four CLI images without pushing.
 release-please tags `vX.Y.Z` and pushes those images to GHCR.
 Releases happen only on request: [`docs/05-operations/release.md`](../../docs/05-operations/release.md).
 

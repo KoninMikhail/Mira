@@ -3,7 +3,7 @@
 Bash scripts to bring Mira Review Bot up on a fresh **Ubuntu Server** (24.04+) as a
 multi-container Docker Compose stack (Postgres + RabbitMQ + `api` +
 `orchestrator` on `mira-review-bot:core`, plus a scalable `worker` on
-`mira-review-bot:worker`), and to operate it afterwards.
+`mira-review-bot:worker-api`), and to operate it afterwards.
 
 They are organized by **who runs them**:
 
@@ -25,7 +25,7 @@ They are organized by **who runs them**:
 | `MIRA_BASE` | `/opt/mira` | Host root for all persistent bind mounts |
 | `MIRA_WORKERS` | `2` | Number of `worker` replicas (also 1st arg to `up.sh`) |
 | `MIRA_CORE_IMAGE` | unset | Published core image. Unset builds `mira-review-bot:core`. Set together with `MIRA_WORKER_IMAGE` |
-| `MIRA_WORKER_IMAGE` | unset | Published worker image. Unset builds `mira-review-bot:worker`. `up.sh` pulls and skips the build when both are set |
+| `MIRA_WORKER_IMAGE` | unset | Published worker image. Unset builds `mira-review-bot:worker-api`. `up.sh` pulls and skips the build when both are set |
 | `MIRA_YES` | — | Set `=1` to auto-confirm destructive prompts |
 
 Persistent host layout created under `MIRA_BASE`:
@@ -92,7 +92,7 @@ Run as the **`mira`** user from the repo root.
 | Script | What it does |
 | --- | --- |
 | `gen-secrets.sh` | Creates/maintains `deploy/.env`, `deploy/.env.worker`, and placeholder worker secret files under `$MIRA_SECRETS_DIR`. Generates strong random `POSTGRES_PASSWORD`/`RABBITMQ_PASSWORD`. **Never overwrites** an existing password (rotating after DB init breaks auth). `chmod 600` |
-| `build.sh` | Builds `mira-review-bot:core` and `mira-review-bot:worker` |
+| `build.sh` | Builds `mira-review-bot:core` and `mira-review-bot:worker-api` |
 | `up.sh [N]` | Preflights required secrets, seeds `config.yml`, then starts the stack with `N` workers (default `MIRA_WORKERS` or 2). Builds local images unless both `MIRA_CORE_IMAGE` and `MIRA_WORKER_IMAGE` are set, in which case it pulls them |
 | `down.sh [flags]` | Stops the stack (confirms before `-v`/`--volumes`) |
 | `restart.sh [svc]` | Restarts all or a named service |
@@ -117,7 +117,7 @@ Run as the **`mira`** user.
 ## Topology & scaling
 
 `api` and `orchestrator` share `mira-review-bot:core`. The `worker`
-service uses `mira-review-bot:worker` and scales horizontally with
+service uses `mira-review-bot:worker-api` and scales horizontally with
 `scripts/tools/scale-workers.sh N`. Core does not check out the MR. Worker LLM and
 git tokens are files under `${MIRA_BASE}/secrets`, not `deploy/.env`. URL and model
 names are in `deploy/.env.worker`, which core does not load. The stack runs
