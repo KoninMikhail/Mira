@@ -26,6 +26,8 @@ Source: `src/core/ports/index.ts`. Implementations — `src/adapters/*` (wired i
 ```typescript
 interface VcsReader {
   getMrContext(projectId: string, mrIid: number): Promise<MrContext>;
+  getMrDescription(projectId: string, mrIid: number): Promise<string>;
+  getDiffRefs(projectId: string, mrIid: number): Promise<DiffRefs | undefined>;
 }
 ```
 

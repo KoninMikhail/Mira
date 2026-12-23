@@ -4,9 +4,44 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { readHarnessTree } from '../../adapters/harness/fs/index.ts';
+import { sampleDescribeCommand } from '../../contracts/worker/fixtures.ts';
+import { renderAssistantPrompt } from '../../worker/handlers/render-assistant-prompt.ts';
+import { renderReviewPrompt } from '../../worker/handlers/review/index.ts';
 import { buildHarnessCatalog } from '../../worker/harness/index.ts';
+import { promptMrView } from '../../worker/shared/index.ts';
 
 const BUILTIN_DIR = path.resolve('harness');
+
+test('description rewrites and both review modes receive the original author context', async () => {
+  const pack = buildHarnessCatalog(await readHarnessTree(BUILTIN_DIR)).forModel('any-model');
+  const command = sampleDescribeCommand();
+  const description = 'Keep v1 compatible.\nCloses #123\n- [ ] Verify {{legacy}}';
+  const view = { ...promptMrView(command, undefined), description };
+  const prompt = renderAssistantPrompt(
+    pack.files['prompts/assistant.md'],
+    view,
+    {
+      chatKind: 'rewrite-description',
+      userMessage: '@mira describe',
+      thread: [],
+    },
+    [],
+  );
+  assert.ok(prompt.includes(description));
+  assert.match(
+    prompt,
+    /## Зачем.*## Что изменилось.*## Как проверить.*## Важные детали.*## Связанные задачи/s,
+  );
+  assert.ok(prompt.includes('условия → действие → наблюдаемый результат'));
+  for (const file of ['prompts/review.md', 'prompts/review-agent.md'] as const) {
+    const template = pack.files[file];
+    assert.ok(template);
+    const review = renderReviewPrompt(template, { ...view, diff: '' }, []);
+    assert.ok(review.includes(description));
+    assert.match(review, /acceptance criteria/);
+    assert.match(review, /concrete mismatch supported by the diff/);
+  }
+});
 
 test('built-in harness loads with a default pack', async () => {
   const catalog = buildHarnessCatalog(await readHarnessTree(BUILTIN_DIR));

@@ -87,6 +87,21 @@ A file may come from the pack or from any pack it extends. Every pack must end u
 | `chat.user_message` | assistant | User message for this call |
 | `chat.thread` | assistant | `- **mira**` or `- **user (@<author>)**` blocks separated by a blank line. Empty thread: `(empty — first message in this conversation)`. Missing author: `unknown` |
 
+### MR description and review
+
+The built-in `rewrite-description` prompt edits the existing description against
+the diff. The ordered Markdown sections cover motivation, behavior changes, how
+to verify, important details and related work. Omit empty sections. Include
+reproducible steps with preconditions, actions and observable results only when
+supported by the MR, code or tests. Suggested checks are not executed tests.
+Retain author constraints, rationale, exclusions and project-specific fields.
+See [publication safeguards](../04-architecture/triggers.md#description-rewrites).
+
+Both review modes use the description as untrusted evidence of intent, including
+acceptance criteria and proposed checks. A requirements finding needs a concrete
+mismatch in the changed code, not a missing heading, unchecked box or a guess
+about another chunk. These rules also apply to free-form descriptions.
+
 ## pack.yml
 
 | Key | Default | Rule |

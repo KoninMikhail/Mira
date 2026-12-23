@@ -35,6 +35,22 @@ function jsonResponse(body: unknown, headers: Record<string, string> = {}): Resp
   });
 }
 
+void test('getMrDescription reads only the MR and distinguishes null from missing data', async () => {
+  const responses = [{ description: '  author text\n' }, { description: null }, {}];
+  const reader = GitLabReader.fromConfig(
+    { baseUrl: BASE, token: TOKEN },
+    {
+      fetch: async (input) => {
+        assert.equal(urlOf(input), `${BASE}/api/v4/projects/group%2Fapp/merge_requests/7`);
+        return jsonResponse(responses.shift());
+      },
+    },
+  );
+  assert.equal(await reader.getMrDescription('group/app', 7), '  author text\n');
+  assert.equal(await reader.getMrDescription('group/app', 7), '');
+  await assert.rejects(reader.getMrDescription('group/app', 7), /description/);
+});
+
 void test('getMrContext maps metadata, paginates diffs, and marks binaries', async () => {
   const calls: RecordedCall[] = [];
 

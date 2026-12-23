@@ -29,6 +29,7 @@ import {
   pickUnavailableReviewSummary,
   unavailableReviewResult,
 } from '../unavailable-review.ts';
+import { preservesDescriptionContext } from './preserves-description-context.ts';
 import { unavailableKindFor } from './unavailable-kind-for.ts';
 
 /** Index is `attempt - 1`: the first retry waits 15 s, the second 60 s. */
@@ -67,6 +68,7 @@ export type ResultDisposition =
   | 'unknown'
   | 'stale-attempt'
   | 'stale-head'
+  | 'stale-description'
   | 'retry-scheduled'
   | 'failed-published'
   | 'failed-logged';
@@ -280,12 +282,41 @@ export function createResultHandler(deps: ResultHandlerDeps): ResultHandler {
     description: string,
   ): Promise<ResultDisposition> {
     const policy = deps.resolvePolicy(record.projectId);
+    const original = record.command.mr.description;
+    if (deps.publishReplies) {
+      const preservesContext = preservesDescriptionContext(original, description);
+      const current = await deps.reader.getMrDescription(record.projectId, record.mrIid);
+      // A redelivery after a successful PUT may only need to finish the status note.
+      const changed = current !== original && current !== description;
+      if (changed || !preservesContext) {
+        const reason = changed
+          ? 'rewriteChanged'
+          : 'rewriteIncomplete';
+        const warning = deps.translator.text(policy.locale, 'chatops', reason);
+        const notice = replyBody(warning);
+        if (!(await editAck(record, notice)))
+          await postReply(record, notice);
+        await deps.ledger.finish(
+          record.commandId,
+          record.attempt,
+          changed
+            ? 'stale'
+            : 'failed',
+          undefined,
+          deps.clock.now(),
+        );
+        return changed
+          ? 'stale-description'
+          : 'failed-published';
+      }
+      if (current !== description)
+        await deps.writer.updateMrDescription(record.projectId, record.mrIid, description);
+    }
     const done = isPresent(record.meta.ackNoteId)
       ? composeChatStatus(deps.translator, { kind: 'done', task: 'rewrite' }, policy.locale)
       : DESCRIPTION_UPDATED_REPLY;
     const body = replyBody(done);
     if (deps.publishReplies) {
-      await deps.writer.updateMrDescription(record.projectId, record.mrIid, description);
       if (!(await editAck(record, body)))
         await postReply(record, body);
       deps.logger.info('assistant.rewrite_description', targetFields(record));

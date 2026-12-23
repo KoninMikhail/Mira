@@ -172,6 +172,21 @@ implemented.
 
 > Even with `push: false`, a **manual review always** takes the current commit SHA.
 
+### Description rewrites
+
+`@mira describe` and natural-language rewrites use the same
+[description template](../03-reference/harness.md#mr-description-and-review).
+For live updates, core compares the draft with the description saved in the
+command. If it drops recognized Markdown links, uploads, issue references or
+checklist lines, Mira warns in the original thread instead of replacing the
+description. This literal check cannot validate the meaning of prose.
+
+Core also reads the current description just before writing. An intervening edit
+retires the draft as stale and prompts the user to run `@mira describe` again.
+If the draft is already present, only the confirmation is needed. A failed read
+prevents a write. The GitLab GET and PUT are separate requests, so an edit
+between them can still race the update.
+
 ---
 
 ## Why NOT GitLab CI/CD
