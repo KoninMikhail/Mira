@@ -239,7 +239,8 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
   const workerId = trimmed(env, 'WORKER_ID') ?? `${hostname()}-${process.pid}`;
   const healthPort = readHealthPort(env);
   const engine = readEngine(env);
-  requireSecret(env, 'WORKER_LLM_API_KEY');
+  if (engine !== 'cli')
+    requireSecret(env, 'WORKER_LLM_API_KEY');
   requireSecret(env, 'WORKER_GIT_TOKEN');
   const llmBaseUrl = readLlmBaseUrl(env, engine);
   const opencodeProvider = readOpencodeProvider(env, engine);

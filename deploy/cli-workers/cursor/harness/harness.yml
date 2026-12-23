@@ -1,0 +1,5 @@
+# Harness for the Cursor Agent CLI worker (WORKER_ENGINE=cli).
+# Every model on this worker uses the cursor pack.
+version: 1
+default: cursor
+models: []

@@ -1,6 +1,6 @@
 # Release
 
-GitHub Actions versions this repository and publishes its two runtime images.
+GitHub Actions versions this repository and publishes its runtime images.
 The package stays private: nothing is published to npm. Mira is still not a
 job in a reviewed project's GitLab CI.
 
@@ -8,8 +8,8 @@ job in a reviewed project's GitLab CI.
 
 | Workflow | When | What it does |
 | --- | --- | --- |
-| [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) | Pull request and push to `main` | `typecheck`, `lint`, `test`, and a local build of both images (no push) |
-| [`.github/workflows/release.yml`](../../.github/workflows/release.yml) | Push to `main` | [release-please](https://github.com/googleapis/release-please) opens or updates a release PR. Merging that PR tags `vX.Y.Z`, writes the GitHub release, and pushes both images |
+| [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) | Pull request and push to `main` | `typecheck`, `lint`, `test`, and a local build of `core`, `worker`, and the four CLI worker images (no push) |
+| [`.github/workflows/release.yml`](../../.github/workflows/release.yml) | Push to `main` | [release-please](https://github.com/googleapis/release-please) opens or updates a release PR. Merging that PR tags `vX.Y.Z`, writes the GitHub release, and pushes the runtime images |
 
 On a release-please pull request, CI checks that `package.json` and
 `package-lock.json` carry the same version.
@@ -40,13 +40,18 @@ The tag is `vX.Y.Z` (no component prefix). There is no `latest` tag.
 
 ## Images
 
-One release publishes both targets from `deploy/Dockerfile`. Each image is
-tagged with the version (without `v`) and the full commit SHA.
+One release publishes both targets from `deploy/Dockerfile` and the four CLI
+workers from `deploy/cli-workers/`. Each image is tagged with the version
+(without `v`) and the full commit SHA. See [ADR 002](../04-architecture/adr/002-cli-worker-images.md).
 
 | Target | GHCR name |
 | --- | --- |
 | `core` | `ghcr.io/<owner>/<repo>/core` |
 | `worker` | `ghcr.io/<owner>/<repo>/worker` |
+| OpenCode CLI worker | `ghcr.io/<owner>/<repo>/worker-opencode` |
+| Claude Code CLI worker | `ghcr.io/<owner>/<repo>/worker-claude` |
+| Cursor Agent CLI worker | `ghcr.io/<owner>/<repo>/worker-cursor` |
+| Codex CLI worker | `ghcr.io/<owner>/<repo>/worker-codex` |
 
 For this GitHub repository that is:
 
@@ -55,18 +60,25 @@ ghcr.io/koninmikhail/mira-gitlab-review-assistant/core:0.1.0
 ghcr.io/koninmikhail/mira-gitlab-review-assistant/core:<sha>
 ghcr.io/koninmikhail/mira-gitlab-review-assistant/worker:0.1.0
 ghcr.io/koninmikhail/mira-gitlab-review-assistant/worker:<sha>
+ghcr.io/koninmikhail/mira-gitlab-review-assistant/worker-opencode:0.1.0
+ghcr.io/koninmikhail/mira-gitlab-review-assistant/worker-claude:0.1.0
+ghcr.io/koninmikhail/mira-gitlab-review-assistant/worker-cursor:0.1.0
+ghcr.io/koninmikhail/mira-gitlab-review-assistant/worker-codex:0.1.0
 ```
 
 `GITHUB_TOKEN` pushes to GHCR. No extra token is required for the same
 repository.
 
 If both `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` are set as Actions
-secrets, the same tags are also pushed to `docker.io/<user>/mira-review-core`
-and `docker.io/<user>/mira-review-worker`. Without those secrets, only GHCR
+secrets, the same tags are also pushed to `docker.io/<user>/mira-review-core`,
+`docker.io/<user>/mira-review-worker`, and
+`docker.io/<user>/mira-review-worker-<cli>`. Without those secrets, only GHCR
 is used.
 
 To push an existing tag again, run the Release workflow manually
-(`workflow_dispatch`) and choose `core`, `worker`, or `all`.
+(`workflow_dispatch`) and choose `core`, `worker`, `cli`, or `all`.
+Choosing `worker` also republishes the four CLI images, because they are
+built from that worker image.
 
 ## Run a published release
 

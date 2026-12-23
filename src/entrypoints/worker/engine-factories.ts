@@ -6,6 +6,7 @@ import { createCliRunner } from '../../adapters/llm/cli/index.ts';
 import { createCursorRunner } from '../../adapters/llm/cursor/index.ts';
 import { createOpenAiRunner } from '../../adapters/llm/openai/index.ts';
 import { createOpenCodeRunner } from '../../adapters/llm/opencode/index.ts';
+import type { SecretSource } from '../../adapters/llm/secret-source.ts';
 import { secretFromEnv } from '../../adapters/llm/secret.ts';
 import type { WorkerConfig, WorkerEngine } from '../../config/worker.ts';
 import { isPresent } from '../../shared/lib/guards/index.ts';
@@ -16,6 +17,15 @@ function requireOpenAiBaseUrl(config: WorkerConfig): string {
   if (isPresent(baseUrl))
     return baseUrl;
   throw new Error('WORKER_LLM_BASE_URL is required for engine openai');
+}
+
+function cliApiKey(name: string, env: NodeJS.ProcessEnv | undefined): SecretSource {
+  const source = env ?? process.env;
+  const hasDirect = isPresent(source[name]);
+  const hasFile = isPresent(source[`${name}_FILE`]);
+  if (hasDirect || hasFile)
+    return secretFromEnv(name, source);
+  return { read: () => '' };
 }
 
 type EngineFactory = (config: WorkerConfig, env: NodeJS.ProcessEnv | undefined) => LlmRunner;
@@ -40,7 +50,7 @@ export const ENGINE_FACTORIES: Readonly<Record<WorkerEngine, EngineFactory>> = {
     }),
   cli: (config, env) =>
     createCliRunner({
-      apiKey: secretFromEnv(config.llmKeyEnv, env),
+      apiKey: cliApiKey(config.llmKeyEnv, env),
       scratchRoot: path.join(config.workspaceRoot, 'cli-runs'),
       hostEnv: env ?? process.env,
     }),

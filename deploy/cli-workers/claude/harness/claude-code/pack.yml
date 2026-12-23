@@ -1,0 +1,12 @@
+# Claude Code in print mode. The prompt arrives on stdin.
+# Check `claude --help` if you bump the CLI pin in the Dockerfile.
+extends: default
+engines: [cli]
+review:
+  mode: agent
+params:
+  command: [claude, -p, --bare, --model, '{{model}}', --output-format, text]
+  keyEnv: ANTHROPIC_API_KEY
+  env:
+    DISABLE_AUTOUPDATER: '1'
+  cwd: workspace

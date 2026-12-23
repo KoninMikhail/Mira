@@ -212,6 +212,14 @@ test('loadWorkerConfig accepts cli without a base URL', () => {
   assert.equal(config.engine, 'cli');
 });
 
+test('loadWorkerConfig allows cli without a model API key', () => {
+  const config = loadWorkerConfig(
+    env({ WORKER_ENGINE: 'cli' }, ['WORKER_LLM_BASE_URL', 'WORKER_LLM_API_KEY']),
+  );
+  assert.equal(config.engine, 'cli');
+  assert.equal(config.llmKeyEnv, 'WORKER_LLM_API_KEY');
+});
+
 test('loadWorkerConfig accepts cursor without a base URL', () => {
   const config = loadWorkerConfig(env({ WORKER_ENGINE: 'cursor' }, ['WORKER_LLM_BASE_URL']));
   assert.equal(config.engine, 'cursor');

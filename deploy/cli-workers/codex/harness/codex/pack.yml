@@ -1,0 +1,10 @@
+# Codex CLI in non-interactive mode. `-` reads the prompt from stdin.
+# --sandbox read-only keeps the checkout unchanged.
+extends: default
+engines: [cli]
+review:
+  mode: agent
+params:
+  command: [codex, exec, --ephemeral, --sandbox, read-only, --model, '{{model}}', '-']
+  keyEnv: CODEX_API_KEY
+  cwd: workspace

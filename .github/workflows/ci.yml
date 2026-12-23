@@ -95,3 +95,15 @@ jobs:
           target: worker
           push: false
           tags: mira-review-bot:worker
+          load: true
+
+      - name: Build CLI worker images
+        run: |
+          set -euo pipefail
+          for cli in opencode claude cursor codex; do
+            docker build \
+              --build-arg WORKER_IMAGE=mira-review-bot:worker \
+              -f "deploy/cli-workers/${cli}/Dockerfile" \
+              -t "mira-review-bot:worker-${cli}" \
+              .
+          done

@@ -72,7 +72,7 @@ Read by `loadWorkerConfig()` in the worker image. These variables are the worker
 | `WORKER_GIT_TOKEN` or `WORKER_GIT_TOKEN_FILE` | one of them | — | presence only |
 | `WORKER_ENGINE` | yes | — | `openai` / `anthropic` / `cursor` / `opencode` / `cli` |
 | `WORKER_LLM_BASE_URL` | when `openai` | anthropic has a built-in default; cursor, opencode, and cli do not use it | `http(s)://` URL. For `anthropic`: optional; default `https://api.anthropic.com`. Give the host root without `/v1` (the SDK appends `/v1/messages`). `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` are ignored by the worker. |
-| `WORKER_LLM_API_KEY` or `WORKER_LLM_API_KEY_FILE` | one of them | — | presence only |
+| `WORKER_LLM_API_KEY` or `WORKER_LLM_API_KEY_FILE` | one of them, except `WORKER_ENGINE=cli` | — | presence only. `cli` may start without a key; a pack that sets `keyEnv` still needs the key at run time |
 | `WORKER_OPENCODE_PROVIDER` | when `opencode` | — | non-empty |
 | `WORKER_MODELS` | no | empty (any) | comma list, trimmed, empty items dropped |
 | `MIRA_HARNESS_DIR` | no | `harness` | Harness directory; default `harness` in the working directory. See [harness.md](./harness.md) |

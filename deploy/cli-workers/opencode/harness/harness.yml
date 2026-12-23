@@ -1,0 +1,5 @@
+# Harness for the OpenCode CLI worker (WORKER_ENGINE=cli).
+# Every model on this worker uses the opencode pack.
+version: 1
+default: opencode
+models: []

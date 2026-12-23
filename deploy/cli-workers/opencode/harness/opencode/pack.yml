@@ -1,0 +1,9 @@
+# OpenCode CLI in non-interactive mode. The prompt arrives on stdin.
+# Default model is the free DeepSeek listing on OpenCode Console.
+extends: default
+engines: [cli]
+review:
+  mode: agent
+params:
+  command: [opencode, run, --standalone, --auto, --archived, --model, '{{model}}']
+  cwd: workspace

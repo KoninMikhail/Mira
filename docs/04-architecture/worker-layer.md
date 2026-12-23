@@ -29,7 +29,7 @@ and returns a result. It does not decide whether work is needed and it does not 
 
 ### Harness
 
-The worker loads the harness once at startup from `MIRA_HARNESS_DIR` (the image's `harness/` when unset). Each command selects a pack by model id. Startup checks that the default pack fits `WORKER_ENGINE`. A pack that does not list that engine returns `invalid-command` (`code: model`) and does not call the model. Format: [harness.md](../03-reference/harness.md). The `cli` engine runs a command from the pack.
+The worker loads the harness once at startup from `MIRA_HARNESS_DIR` (the image's `harness/` when unset). Each command selects a pack by model id. Startup checks that the default pack fits `WORKER_ENGINE`. A pack that does not list that engine returns `invalid-command` (`code: model`) and does not call the model. Format: [harness.md](../03-reference/harness.md). The `cli` engine runs a command from the pack. Published CLI images: [ADR 002](./adr/002-cli-worker-images.md).
 
 ## 2. Flow
 

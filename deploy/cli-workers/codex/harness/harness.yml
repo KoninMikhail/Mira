@@ -1,0 +1,5 @@
+# Harness for the Codex CLI worker (WORKER_ENGINE=cli).
+# Every model on this worker uses the codex pack.
+version: 1
+default: codex
+models: []
