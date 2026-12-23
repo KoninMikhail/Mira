@@ -99,6 +99,14 @@ export class PostgresStateStore implements StateStore, IgnoreStore {
     );
   }
 
+  async unignore(projectId: string, mrIid: number, fingerprint: string): Promise<void> {
+    await this.ensureMigrated();
+    await this.pool.query(
+      `DELETE FROM mr_ignore WHERE project_id = $1 AND mr_iid = $2 AND fingerprint = $3`,
+      [projectId, mrIid, fingerprint],
+    );
+  }
+
   async ignored(projectId: string, mrIid: number): Promise<Set<string>> {
     await this.ensureMigrated();
     const result = await this.pool.query<FingerprintRow>(

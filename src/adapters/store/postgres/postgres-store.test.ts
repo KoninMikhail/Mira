@@ -164,6 +164,19 @@ void test('PostgresStateStore: ignore inserts into mr_ignore', async () => {
   assert.match(String(ignoreInsert.params?.[3]), /^\d{4}-\d{2}-\d{2}T/);
 });
 
+void test('PostgresStateStore: unignore deletes from mr_ignore', async () => {
+  const { pool, queries } = createFakePool();
+  const store = new PostgresStateStore({ pool });
+
+  await store.unignore('group/app', 7, 'fp-abc');
+
+  const ignoreDelete = queries.find(
+    (q) => q.text.includes('mr_ignore') && q.text.includes('DELETE'),
+  );
+  assert.ok(ignoreDelete, 'expected mr_ignore delete');
+  assert.deepEqual(ignoreDelete.params, ['group/app', 7, 'fp-abc']);
+});
+
 void test('PostgresStateStore: ignored maps SELECT rows to Set<string>', async () => {
   const { pool } = createFakePool({
     selectResponses: new Map([
