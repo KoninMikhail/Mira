@@ -173,7 +173,7 @@ Each resolved pack has a revision `<pack>@<sha8>`: a hash of its files (the six 
 | `env` | no | Extra environment variables (strings). `PATH` and `HOME` are set by the worker |
 | `cwd` | no | `workspace` (default, the checkout) or `scratch` (an empty directory) |
 
-The prompt (all messages joined by a blank line) goes to stdin; stdout is the answer. Every run gets a fresh `HOME`, copied from the pack's `home/` when present. The child environment is `PATH` (from the host), `HOME` (that directory), `LANG=C.UTF-8`, the pack `env`, and the key when `keyEnv` is set. On Windows, `SYSTEMROOT` is copied from the host when it is set; a pack `env` entry can override it. The run directory is deleted afterwards. The process is killed at the deadline (SIGTERM, then SIGKILL after 5 s); stdout over 4 MiB is an error. Example: [examples/cli-claude-code](../../examples/cli-claude-code/README.md).
+The prompt (all messages joined by a blank line) goes to stdin; stdout is the answer. Every run gets a fresh `HOME`, copied from the pack's `home/` when present. The child environment is `PATH` (from the host), `HOME` (that directory), `LANG=C.UTF-8`, the pack `env`, and the key when `keyEnv` is set. On Windows, `SYSTEMROOT` is copied from the host when it is set; a pack `env` entry can override it. The run directory is deleted afterwards. The process is killed at the deadline (SIGTERM, then SIGKILL after 5 s); stdout over 4 MiB is an error. `WORKER_ENGINE=cli` may start without `WORKER_LLM_API_KEY`; a pack that sets `keyEnv` still needs that key when a command runs. Published images: [deploy/cli-workers](../../deploy/cli-workers/README.md). Example: [examples/cli-claude-code](../../examples/cli-claude-code/README.md).
 
 ## Built-in harness
 

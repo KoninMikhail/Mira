@@ -101,7 +101,7 @@ Stack profiles were removed. Put advice into the prompt of the pack that serves 
 
 ## 5. Run a CLI agent as the worker
 
-Build an image `FROM` the worker image with the CLI installed, ship a harness whose packs use `engines: [cli]`, and set `WORKER_ENGINE=cli`. A complete example: [examples/cli-claude-code](../../examples/cli-claude-code/README.md).
+Build an image `FROM` the worker image with the CLI installed, ship a harness whose packs use `engines: [cli]`, and set `WORKER_ENGINE=cli`. Published images, one CLI each: [deploy/cli-workers](../../deploy/cli-workers/README.md). A complete example: [examples/cli-claude-code](../../examples/cli-claude-code/README.md). `WORKER_ENGINE=cli` starts without `WORKER_LLM_API_KEY` when the pack omits `keyEnv`.
 
 ## 6. Write your own worker
 

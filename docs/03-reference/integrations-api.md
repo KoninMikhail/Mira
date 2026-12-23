@@ -82,7 +82,7 @@ Mira does not call a task tracker.
 
 ## Model providers
 
-The worker calls models through SDK adapters in `src/adapters/llm/` (`openai`, `anthropic`, `cursor`, `opencode`). The core image does not hold the model key. Auth for the worker is `WORKER_LLM_API_KEY` or `WORKER_LLM_API_KEY_FILE`. See [worker-layer.md](../04-architecture/worker-layer.md).
+The worker calls models through SDK adapters in `src/adapters/llm/` (`openai`, `anthropic`, `cursor`, `opencode`) or the generic `cli` engine. The core image does not hold the model key. SDK engines take `WORKER_LLM_API_KEY` or `WORKER_LLM_API_KEY_FILE`. `cli` may start without that key when the pack omits `keyEnv`. See [worker-layer.md](../04-architecture/worker-layer.md).
 
 ---
 

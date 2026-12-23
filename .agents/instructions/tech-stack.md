@@ -43,7 +43,7 @@ Config is validated at startup, so a bad value stops the process before it serve
   `MIRA_WORKER_DEFAULT_ROUTE` / `_MODEL`, and auto-webhook `MIRA_AUTO_WEBHOOK` + `MIRA_PUBLIC_URL`.
   Core never reads `LLM_*`.
 - **Worker:** `WORKER_ENGINE` (`openai` | `anthropic` | `cursor` | `opencode` | `cli`, required),
-  `WORKER_LLM_API_KEY[_FILE]`, `WORKER_LLM_BASE_URL` (required for openai),
+  `WORKER_LLM_API_KEY[_FILE]` (required except `cli`), `WORKER_LLM_BASE_URL` (required for openai),
   `WORKER_GIT_TOKEN[_FILE]`, `WORKER_CONCURRENCY`, `RABBIT_URL`, `MIRA_HARNESS_DIR`
   (default `harness`), `MIRA_CHECKOUT` (`fresh` | `mirror` + `MIRA_CHECKOUT_CACHE_DIR`),
   `MIRA_MCP_*` (secrets referenced by pack `mcp:` entries).
@@ -58,8 +58,11 @@ One `deploy/Dockerfile`, two targets on `node:26`:
 - `core`: no git, model SDKs removed, keeps `pg`.
 - `worker`: git and model SDKs, no `pg`.
 
-GitHub Actions CI runs on PRs and `main`: typecheck, format check, lint, test, and both image builds without pushing.
-release-please tags `vX.Y.Z` and pushes both images to GHCR.
+CLI workers, one image per CLI, live in `deploy/cli-workers/` and build `FROM` `worker`:
+`worker-opencode`, `worker-claude`, `worker-cursor`, `worker-codex`.
+
+GitHub Actions CI runs on PRs and `main`: typecheck, format check, lint, test, and local builds of `core`, `worker`, and the four CLI images without pushing.
+release-please tags `vX.Y.Z` and pushes those images to GHCR.
 Releases happen only on request: [`docs/05-operations/release.md`](../../docs/05-operations/release.md).
 
 ## External services
