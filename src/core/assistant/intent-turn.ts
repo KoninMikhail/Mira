@@ -44,7 +44,7 @@ export type IntentPlan =
   | { kind: 'continue' }
   | { kind: 'notice'; key: string }
   | { kind: 'classify'; routing: IntentRouting }
-  | { kind: 'known'; intent: ChatIntent; context: ChatContext }
+  | { kind: 'known'; decision: IntentDecision; context: ChatContext }
   | { kind: 'confirmed'; intent: ChatIntent; fingerprint?: string };
 
 function canConfirm(
@@ -83,10 +83,18 @@ export async function startIntent(
       return { kind: 'notice', key: 'expired' };
     if (prior.phrase)
       await memory.feedback(turn.projectId, prior, positive);
+    const refusal = prior.pending && !feedback
+      ? 'cancelled'
+      : 'rejected';
+    const outcome = positive
+      ? 'accepted'
+      : refusal;
+    deps.onIntentFeedback?.(outcome);
     deps.logger.info('intent.feedback', {
       project_id: turn.projectId,
       intent: prior.intent,
       accepted: positive,
+      outcome,
     });
     if (!positive)
       return { kind: 'notice', key: prior.pending
@@ -102,13 +110,40 @@ export async function startIntent(
       ...(prior.fingerprint && { fingerprint: prior.fingerprint }),
     };
   }
-  const context = contextOf(discussion, deps.botUsername);
+  return lookupIntent(
+    turn.projectId,
+    contextOf(discussion, deps.botUsername),
+    request,
+    deps,
+    memory,
+  );
+}
+
+async function lookupIntent(
+  projectId: string,
+  context: ChatContext,
+  request: string,
+  deps: HandleMrNoteDeps,
+  memory: IntentMemory,
+): Promise<IntentPlan> {
   const phrase = memoryPhrase(request);
-  const rows = await memory.examples(turn.projectId, context);
-  const { hit, disputed, examples } = searchIntents(phrase, rows);
-  deps.logger.info('intent.lookup', { project_id: turn.projectId, context, hit: !!hit, disputed });
+  const rows = await memory.examples(projectId, context);
+  const { hit, local, disputed, examples } = searchIntents(phrase, rows, context);
+  const source = hit
+    ? 'project'
+    : (local?.source ?? 'classifier');
+  deps.onIntentRoute?.(source);
+  deps.logger.info('intent.lookup', {
+    project_id: projectId,
+    context,
+    hit: !!hit,
+    disputed,
+    source,
+  });
   if (hit)
-    return { kind: 'known', intent: hit, context };
+    return { kind: 'known', decision: { intent: hit, mode: 'run' }, context };
+  if (local)
+    return { kind: 'known', decision: local.decision, context };
   return { kind: 'classify', routing: { context, examples } };
 }
 

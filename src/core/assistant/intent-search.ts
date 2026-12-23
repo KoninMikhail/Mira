@@ -1,9 +1,10 @@
-import type { ChatIntent, IntentRouting } from '../../contracts/worker/index.ts';
+import type { ChatContext, ChatIntent, IntentRouting } from '../../contracts/worker/index.ts';
 import type { IntentExample } from '../ports/index.ts';
+import { matchVocabulary } from './match-vocabulary.ts';
 
 /** Only short prose is eligible for cross-discussion reuse. No snippets, handles or links. */
 export function memoryPhrase(request: string): string | undefined {
-  const plain = request.trim();
+  const plain = request.trim().replace(/\.$/, '');
   const safe = plain.length <= 120 && /^\p{L}[\p{L} ,!?-]*$/u.test(plain);
   if (!safe)
     return undefined;
@@ -50,9 +51,9 @@ const concepts = new Map(
 function features(phrase: string): string[] {
   return phrase
     .replaceAll('еще раз', 'снова')
-    .replaceAll('?', ' ?')
+    .replaceAll(/\?+/g, ' ?')
     .split(' ')
-    .filter((word) => word && !['пожалуйста', 'please', 'плиз'].includes(word))
+    .filter((word) => word && !['пожалуйста', 'please', 'плиз', 'pls'].includes(word))
     .map((word) => concepts.get(word) ?? word);
 }
 
@@ -63,25 +64,25 @@ function similarity(query: string[], candidate: string[]): number {
   return overlap / Math.sqrt(left.size * right.size || 1);
 }
 
-/** Approximate matches are evidence for the model, never permission to run tools. */
+/** Prefer project feedback. Rank examples for the model only on a local miss. */
 export function searchIntents(
   phrase: string | undefined,
   rows: IntentExample[],
+  context?: ChatContext,
 ): {
   hit?: ChatIntent;
+  local?: ReturnType<typeof matchVocabulary>;
   disputed: boolean;
   examples: IntentRouting['examples'];
 } {
   const query = features(phrase ?? '');
-  const ranked = rows
-    .map((row) => {
-      const words = features(row.phrase);
-      return { row, key: words.join(' '), score: similarity(query, words) };
-    })
-    .sort((a, b) => b.score - a.score || b.row.confirmed - a.row.confirmed);
+  const candidates = rows.map((row) => {
+    const words = features(row.phrase);
+    return { row, key: words.join(' '), words };
+  });
   const conflicts = new Set<string>();
   const labels = new Map<string, ChatIntent>();
-  for (const { row, key } of ranked) {
+  for (const { row, key } of candidates) {
     const previous = labels.get(key);
     const mismatch = previous && previous !== row.intent;
     if (row.rejected || mismatch)
@@ -93,9 +94,16 @@ export function searchIntents(
   const hit = query.length > 0
     ? labels.get(query.join(' '))
     : undefined;
-  const examples = ranked
+  if (hit && !disputed)
+    return { hit, disputed, examples: [] };
+  const local = !disputed && context && phrase && matchVocabulary(phrase, context);
+  if (local)
+    return { local, disputed, examples: [] };
+  const examples = candidates
     .filter(({ row, key }) => row.confirmed > 0 && !conflicts.has(key))
+    .map(({ row, words }) => ({ row, score: similarity(query, words) }))
+    .sort((a, b) => b.score - a.score || b.row.confirmed - a.row.confirmed)
     .slice(0, 8)
     .map(({ row }) => ({ phrase: row.phrase, intent: row.intent }));
-  return { ...(hit && !disputed && { hit }), disputed, examples };
+  return { disputed, examples };
 }

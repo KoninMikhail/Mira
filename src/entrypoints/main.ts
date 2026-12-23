@@ -209,6 +209,9 @@ async function main(): Promise<void> {
     reviewStatus: statusQuery,
     commandLedger: bridge.ledger,
     intentMemory: new PostgresIntentMemory(pool),
+    onIntentRoute: (source) => metrics.counter(METRIC_NAMES.intentRoutesTotal, { source }).inc(),
+    onIntentFeedback: (outcome) =>
+      metrics.counter(METRIC_NAMES.intentFeedbackTotal, { outcome }).inc(),
     ciReader,
     writer,
     resolvePolicy: policyFor,

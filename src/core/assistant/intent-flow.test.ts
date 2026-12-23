@@ -62,6 +62,7 @@ function setup() {
     'routing',
     'confirm',
     'ask.review',
+    'ask.describe',
     'ask.ignore',
     'expired',
     'cancelled',
@@ -136,7 +137,7 @@ function setup() {
 
 test('confirm once, route a paraphrase locally, then invalidate on correction', async () => {
   const { send, decide, notes, jobs, rows, bus } = setup();
-  await send('@mira глянь ещё раз', 10);
+  await send('@mira глянь пакет ещё раз', 10);
   await decide('review', 'ask');
   assert.equal(rows.length, 0);
   assert.equal(jobs.length, 0);
@@ -148,11 +149,11 @@ test('confirm once, route a paraphrase locally, then invalidate on correction', 
   await send('@mira да', 12);
   assert.equal(jobs.length, 1);
   assert.equal(rows[0]?.confirmed, 1);
-  await send('@mira посмотри снова', 13);
+  await send('@mira посмотри пакет снова', 13);
   assert.equal(jobs.length, 2);
   assert.equal(bus.published.length, 1);
   await send('@mira неверно', 14);
-  await send('@mira глянь ещё раз', 15);
+  await send('@mira глянь пакет ещё раз', 15);
   assert.equal(bus.published.length, 2);
   await decide('review');
   assert.equal(jobs.length, 2);
@@ -169,14 +170,14 @@ test('learned mute still requires a fresh confirmation on the same actual bot fi
   );
   finding.author = 'mira';
   const muted = () => ignoreStore.ignored('group/app', 42);
-  await send('@mira скрой замечание', 10);
+  await send('@mira скрой этот шум', 10);
   await decide('ignore');
   assert.match((await notes()).at(-1)?.body ?? '', /ask.ignore confirm/);
   assert.equal((await muted()).size, 0);
   await send('@mira да', 11);
   assert.ok((await muted()).has(fingerprint));
   await ignoreStore.unignore('group/app', 42, fingerprint);
-  await send('@mira скрой замечание', 12);
+  await send('@mira скрой этот шум', 12);
   assert.equal(bus.published.length, 1);
   assert.equal((await muted()).size, 0);
   await send('@mira да', 13, 'bob', 'next');
@@ -203,7 +204,7 @@ test('a pasted finding marker cannot target a mute; a refusal cannot launch a re
 
 test('a clear rewrite reuses the note, never claims it is done and does not teach itself', async () => {
   const { send, decide, bus, rows, notes } = setup();
-  await send('@mira причеши шапку', 10);
+  await send('@mira причеши шапку для релиза', 10);
   await decide('describe');
   assert.deepEqual(
     bus.published.map((c) => c.kind),
@@ -217,7 +218,7 @@ test('a clear rewrite reuses the note, never claims it is done and does not teac
 test('cancellation, expiration and a later explicit shortcut invalidate the question', async () => {
   for (const reason of ['cancel', 'expire', 'shortcut']) {
     const { send, decide, chat, jobs, rows } = setup();
-    await send('@mira глянь ещё раз', 10);
+    await send('@mira глянь пакет ещё раз', 10);
     await decide('review', 'ask');
     if (reason === 'cancel')
       await send('@mira нет', 11);
@@ -242,7 +243,7 @@ test('cancellation, expiration and a later explicit shortcut invalidate the ques
 
 test('a normal yes continues conversation and cannot teach a classifier label', async () => {
   const { send, decide, bus, rows, notes } = setup();
-  await send('@mira почему это риск?', 10);
+  await send('@mira почему это риск именно здесь?', 10);
   await decide('explain');
   assert.match((await notes())[0]?.body ?? '', /Answer/);
   await send('@mira да', 11);
@@ -268,17 +269,94 @@ test('unaddressed messages, classic commands and dry runs cannot trigger a model
 });
 
 test('pipeline status reads actual jobs, without traces or another review', async () => {
-  const { send, decide, ciReader, notes, jobs } = setup();
+  const { send, bus, ciReader, notes, jobs } = setup();
   const job = { id: 1, name: 'tests', when: 'on_success', allowFailure: false, status: 'failed' };
   ciReader.snapshot = {
     description: '',
     jobs: [job, { ...job, id: 2, name: 'optional', allowFailure: true }],
   };
   await send('@mira что упало?', 10);
-  await decide('pipeline_status');
+  assert.equal(bus.published.length, 0);
   const body = (await notes()).at(-1)?.body ?? '';
   assert.match(body, /Required check failed.*0\/1.*tests.*Optional: 1/s);
   assert.doesNotMatch(body, /`optional`/);
   assert.equal(ciReader.tracesRequested.length, 0);
   assert.equal(jobs.length, 0);
+});
+
+test('a built-in rewrite goes straight to describe; a typo needs consent', async () => {
+  const { send, bus, notes, rows, chat } = setup();
+  const routes: string[] = [];
+  chat.onIntentRoute = (source) => routes.push(source);
+  await send('@mira причеши шапку', 10);
+  assert.deepEqual(
+    bus.published.map((c) => c.kind),
+    ['describe'],
+  );
+  assert.equal(rows.length, 0);
+  await send('@mira причеши шапук', 11);
+  assert.match((await notes()).at(-1)?.body ?? '', /ask.describe confirm/);
+  assert.equal(bus.published.length, 1);
+  await send('@mira да', 12);
+  assert.deepEqual(
+    bus.published.map((c) => c.kind),
+    ['describe', 'describe'],
+  );
+  assert.deepEqual(routes, ['dictionary', 'typo']);
+});
+
+test('a local interpretation can be learned, then disputed without dictionary fallback', async () => {
+  const { send, chat, bus, jobs, notes } = setup();
+  const routes: string[] = [];
+  const feedback: string[] = [];
+  chat.onIntentRoute = (source) => routes.push(source);
+  chat.onIntentFeedback = (outcome) => feedback.push(outcome);
+  await send('@mira глянь еще раз', 10);
+  assert.match((await notes()).at(-1)?.body ?? '', /ask.review confirm/);
+  assert.equal(jobs.length, 0);
+  await send('@mira да', 11);
+  await send('@mira посмотри снова', 12);
+  assert.equal(jobs.length, 2);
+  assert.equal(bus.published.length, 0);
+  await send('@mira неверно', 13);
+  await send('@mira глянь ещё раз', 14);
+  const command = bus.published.at(-1);
+  assert.equal(command?.kind, 'reply');
+  assert.ok(command.payload.routing);
+  assert.deepEqual(routes, ['dictionary', 'project', 'classifier']);
+  assert.deepEqual(feedback, ['accepted', 'rejected']);
+});
+
+test('under a finding, a follow-up goes to the assistant once and mute still asks', async () => {
+  const { send, bus, jobs, chat, notes, ignoreStore } = setup();
+  const fingerprint = 'cd'.repeat(32);
+  const finding = await chat.writer.addDiscussionNote(
+    'group/app',
+    42,
+    'd1',
+    findingMarker(fingerprint),
+  );
+  finding.author = 'mira';
+  await send('@mira глянь ещё раз', 10);
+  assert.equal(jobs.length, 0);
+  assert.equal(bus.published.length, 1);
+  const command = bus.published[0];
+  assert.equal(command?.kind, 'reply');
+  assert.equal(command.payload.routing, undefined);
+  await send('@mira скрой замечание', 11);
+  assert.match((await notes()).at(-1)?.body ?? '', /ask.ignore confirm/);
+  assert.equal((await ignoreStore.ignored('group/app', 42)).size, 0);
+  await send('@mira да', 12);
+  assert.ok((await ignoreStore.ignored('group/app', 42)).has(fingerprint));
+  assert.equal(bus.published.length, 1);
+});
+
+test('an explicit scope launches full review without routing; rejection protects a mixed request', async () => {
+  const { send, jobs, bus, decide } = setup();
+  await send('@mira проверь весь мр', 10);
+  assert.equal(jobs[0]?.full, true);
+  assert.equal(bus.published.length, 0);
+  await send('@mira не запускай ревью, просто объясни', 11);
+  await decide('review');
+  assert.equal(jobs.length, 1);
 });

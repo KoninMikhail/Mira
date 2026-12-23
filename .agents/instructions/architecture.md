@@ -77,9 +77,10 @@ A note hook goes to `classifyNote` (`core/chatops`):
   a deterministic reply with no model call;
 - rewrite-description becomes a `describe` command;
 - malformed mute controls and unsupported slash commands get a local joke and help hint;
-- natural requests use `IntentMemory` (Postgres turn cursors and per-project examples) and
-  optional v2 `reply` routing. The worker proposes a verb; core chooses targets and enforces
-  confirmation. See [natural requests](../../docs/04-architecture/triggers.md#natural-requests);
+- natural requests check `IntentMemory` (Postgres turn cursors and per-project examples), then
+  a built-in RU/EN phrase index with bounded typo correction. Disputed keys bypass both.
+  Only misses use optional v2 `reply` routing. Core chooses targets and enforces confirmation
+  even on local matches. See [natural requests](../../docs/04-architecture/triggers.md#natural-requests);
 - a conversational `@mira` question becomes a `reply` command (`root` or `thread`), not a `ReviewJob`.
   Thread context includes earlier turns and the original diff anchor when available.
   Every turn requires a new mention; quoted examples, code and untagged replies do not trigger Mira.

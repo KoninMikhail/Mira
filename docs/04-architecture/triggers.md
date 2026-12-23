@@ -147,12 +147,26 @@ can select an action. For example, `@mira take another look` can start a review,
 reads current jobs without sending traces to the classifier. The status note is
 edited in place. Dry runs and incomplete identities retain ordinary chat.
 
-Core ranks up to 500 recent examples from the same project and context
-(`mr`, `summary`, `finding`, `thread`) by cosine similarity of word/concept
-sets. Only matching ordered concepts with unopposed positive feedback skip
-classification. Up to eight confirmed examples help the worker interpret new
-phrases. Core validates the proposed action; the worker cannot supply targets.
-The classifier is not the model call that answers a code question.
+Core resolves each natural request in this order:
+
+1. Check up to 500 recent examples in the project and context (`mr`, `summary`,
+   `finding`, `thread`). Matching ordered concepts with unopposed positive
+   feedback win. A disputed key skips both local shortcuts below.
+2. Look up the complete normalized phrase in the built-in English/Russian
+   [vocabulary](../../src/core/assistant/intent-vocabulary.ts). Templates expand
+   once at startup, not into Postgres. “Take another look” means check the fix
+   under a finding, request a review on the MR or summary, and ask for
+   clarification in an ordinary thread.
+3. Try one insertion, deletion, substitution or adjacent transposition in
+   one unknown word (both spellings at least five letters). Never drop a
+   word. Multiple possible intents fall through. A spelling correction
+   cannot launch a review or change the description without confirmation.
+4. On a miss, rank project examples by cosine similarity of concept sets.
+   Send up to eight unopposed examples to the worker for classification.
+
+Core validates actions from every route. The worker cannot supply targets.
+Skipping classification does not skip the model call for a code answer,
+review or description. CI status, review status and help need no model.
 
 For ambiguous actions, answer the bot's question with `@mira yes` or `@mira no`
 within ten minutes. Only the next addressed turn from that participant in the
@@ -170,6 +184,11 @@ punctuation and common credential labels are excluded; plain text may still
 contain personal information. Treat examples as project data. To forget a
 mapping, delete its rows for the project, context and phrase. Monitor
 `intent.lookup`, `intent.decision`, `intent.feedback` without logging phrases.
+The in-process counters are `intent_routes_total` by `source` (`command`,
+`project`, `dictionary`, `typo`, `classifier`) and `intent_feedback_total` by
+`outcome` (`accepted`, `cancelled`, `rejected`). For the natural-language
+local hit rate, divide project + dictionary + typo by those three plus
+classifier. These count routing decisions, not completed model calls or accuracy.
 
 ### Dialogue (→ assistant, not a `ReviewJob`)
 

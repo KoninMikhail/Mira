@@ -58,6 +58,8 @@ export interface IncomingMrNote {
 
 export interface HandleMrNoteDeps {
   intentMemory?: IntentMemory;
+  onIntentRoute?: (source: 'command' | 'project' | 'dictionary' | 'typo' | 'classifier') => void;
+  onIntentFeedback?: (outcome: 'accepted' | 'rejected' | 'cancelled') => void;
   ciReader?: VcsCiReader;
   /** Reuse the routing acknowledgement for the selected tool. */
   reuseAck?: number;
@@ -128,6 +130,7 @@ export async function handleMrNote(note: IncomingMrNote, deps: HandleMrNoteDeps)
   }
 
   if (intent.kind === 'command') {
+    deps.onIntentRoute?.('command');
     await dispatchCommand(note, intent.command, discussion, deps);
     return;
   }
@@ -169,14 +172,7 @@ async function executePlan(
     const ack = await postStatus(note, discussion, deps, intentText(note, deps, 'routing'));
     if (!ack)
       return;
-    const next = await proposeIntent(
-      note,
-      discussion,
-      deps,
-      plan.context,
-      { intent: plan.intent, mode: 'run' },
-      ack,
-    );
+    const next = await proposeIntent(note, discussion, deps, plan.context, plan.decision, ack);
     return executePlan(note, discussion, { ...deps, reuseAck: ack }, next);
   }
   const { intent } = plan;
