@@ -126,20 +126,25 @@ Command parser: `src/core/chatops/parse-chat-ops.ts`. Note router: `classifyNote
 | `@mira help` | `{ kind: 'help' }` — a reply with the command list, no model. A bare `@mira` with nothing after it gets the same reply |
 | `@mira describe` | `{ kind: 'rewrite-description' }` — same as the natural-language rewrite below |
 | `@mira` + «улучши/перепиши … описание / mr сообщение» | `{ kind: 'rewrite-description' }` — the assistant writes the description, `VcsWriter.updateMrDescription`, a short reply in the thread |
+| `@mira` + text that matches no command (for example `@mira why is this helper here?`) | Fixed reply, no model: a random line from `chatops.unknown` (locales) and the hint `chatops.unknownHint` with `@mira help`. Applies at the root and inside a Mira thread |
 
 Commands **always** win (including inside a Mira thread). The router does not
 use an LLM. `help`, `status`, and `describe` match only when they are the whole
-request (`@mira help me` is a question for the assistant). `help`, `status`,
-`unignore`, and the bare mention answer in the thread with `<!-- mira:reply -->`
-and do not call the model.
+request (`@mira help me` is a question, so it gets the unknown-text reply, not
+the help list). `help`, `status`, `unignore`, the unknown-text reply, and the
+bare mention answer in the thread with `<!-- mira:reply -->` and do not call
+the model.
 
 ### Dialogue (→ assistant, not a `ReviewJob`)
 
 | Signal | Channel | Action |
 | --- | --- | --- |
-| A reply in a thread whose first note has `<!-- mira:finding:… -->` or `<!-- mira:summary -->` | `thread` | `AssistantEngine.reply` → a note in the **same** discussion |
-| A new root comment with `@mira` (not a command) | `root` | Q&A about the MR/task → a reply in the **same** discussion |
+| A reply without `@mira` in a thread whose first note has `<!-- mira:finding:… -->` or `<!-- mira:summary -->` | `thread` | `AssistantEngine.reply` → a note in the **same** discussion |
+| `@mira` with text that is not a command, at the root or in a Mira thread | — (`unknown`) | Fixed reply in the **same** discussion, no model (see the command table) |
 | Other comments | — | skip (`unrelated`) |
+
+The root channel (`root`, a new root comment answered by the model) is no
+longer produced by the router. The worker contract still accepts it.
 
 Assistant: checkout → the pack's assistant prompt ([harness.md](../03-reference/harness.md)) →
 `VcsWriter.addDiscussionNote` (marker `<!-- mira:reply -->`). Dry-run

@@ -42,7 +42,25 @@ function translator(): FakeTranslator {
     .setList('ru', 'chatops', 'ignore', ['Спрятала замечание.'])
     .setList('ru', 'chatops', 'unignore', ['Вернула замечание.'])
     .setList('ru', 'chatops', 'alreadyRunning', ['Уже крутится.'])
-    .setList('ru', 'chatops', 'error.generic', ['Сломалось.']);
+    .setList('ru', 'chatops', 'error.generic', ['Сломалось.'])
+    .setList('ru', 'chatops', 'unknown', ['Такой команды я не знаю.'])
+    .setText('ru', 'chatops', 'unknownHint', 'Список команд: `@mira help`.');
+}
+
+function seedFindingThread(writer: FakeVcsWriter): void {
+  writer.seedDiscussion('group/app', 7, {
+    id: 'd1',
+    resolved: false,
+    individualNote: false,
+    notes: [
+      {
+        id: 1,
+        body: `${findingMarker('ab'.repeat(32))}\nNull deref`,
+        author: 'mira',
+        system: false,
+      },
+    ],
+  });
 }
 
 const storedReview: StoredReview = {
@@ -156,11 +174,20 @@ describe('handleMrNote', () => {
     }
   });
 
-  it('keeps free-form questions with the worker chat', async () => {
-    const deps = makeDeps();
-    await handleMrNote(baseNote({ body: '@mira help me understand this retry loop' }), deps);
-    assert.equal(deps.calls.length, 1);
-    assert.equal(deps.calls[0]?.channel, 'root');
+  it('answers unknown @mira text with a joke and the help hint, without the model', async () => {
+    for (const body of ['@mira help me understand this retry loop', '@mira why?']) {
+      const deps = makeDeps();
+      await handleMrNote(baseNote({ body }), deps);
+      assert.equal(deps.jobs.length, 0, body);
+      assert.equal(deps.calls.length, 0, body);
+      const notes = await deps.writer.listNotes('group/app', 7);
+      assert.equal(notes.length, 1, body);
+      assert.equal(
+        notes[0]?.body,
+        `${REPLY_MARKER}\n\nТакой команды я не знаю.\n\nСписок команд: \`@mira help\`.`,
+        body,
+      );
+    }
   });
 
   it('unignores a fingerprint through the ignore store', async () => {
@@ -254,7 +281,7 @@ describe('handleMrNote', () => {
     assert.equal(stored.notes[1]?.body.includes(STATUS_MARKER), true);
   });
 
-  it('posts a status note then dispatch a root @mira mention', async () => {
+  it('answers a root @mira question with the joke in the same discussion', async () => {
     const writer = new FakeVcsWriter();
     writer.seedDiscussion('group/app', 7, {
       id: 'root-1',
@@ -268,13 +295,12 @@ describe('handleMrNote', () => {
       deps,
     );
 
-    assert.equal(deps.calls.length, 1);
-    assert.equal(deps.calls[0]?.channel, 'root');
-    assert.deepEqual(deps.calls[0]?.thread, []);
-    assert.equal(deps.calls[0]?.discussionId, 'root-1');
+    assert.equal(deps.calls.length, 0);
+    assert.equal(deps.jobs.length, 0);
     const stored = await writer.getDiscussion('group/app', 7, 'root-1');
     assert.equal(stored.notes.length, 1);
-    assert.equal(stored.notes[0]?.body.includes('<!-- mira:status -->'), true);
+    assert.equal(stored.notes[0]?.body.startsWith(REPLY_MARKER), true);
+    assert.equal(stored.notes[0]?.body.includes(STATUS_MARKER), false);
   });
 
   it('dispatches a rewrite without patching the description', async () => {
@@ -325,25 +351,30 @@ describe('handleMrNote', () => {
     assert.equal(deps.calls.length, 0);
   });
 
-  it('does not dispatch a chat note with an empty head', async () => {
-    const deps = makeDeps();
-    await handleMrNote(baseNote({ body: '@mira Why?', headSha: '' }), deps);
+  it('does not dispatch a thread reply with an empty head', async () => {
+    const writer = new FakeVcsWriter();
+    seedFindingThread(writer);
+    const deps = makeDeps({ writer });
+    await handleMrNote(baseNote({ body: 'почему?', discussionId: 'd1', headSha: '' }), deps);
     assert.equal(deps.calls.length, 0);
   });
 
   it('logs a dispatcher failure and still resolves', async () => {
+    const writer = new FakeVcsWriter();
+    seedFindingThread(writer);
     const deps = makeDeps({
+      writer,
       dispatch: () => Promise.reject(new Error('boom')),
     });
-    await handleMrNote(baseNote({ body: '@mira Why?' }), deps);
+    await handleMrNote(baseNote({ body: 'почему?', discussionId: 'd1' }), deps);
     const failed = deps.logs.filter(
       (entry) => entry.level === 'error' && entry.message === 'assistant.failed',
     );
     assert.equal(failed.length, 1);
     assert.equal(failed[0]?.fields['error'], 'boom');
-    assert.equal(failed[0]?.fields['channel'], 'root');
-    const notes = await deps.writer.listNotes('group/app', 7);
-    assert.match(notes[0]?.body ?? '', /Сломалось/);
+    assert.equal(failed[0]?.fields['channel'], 'thread');
+    const stored = await writer.getDiscussion('group/app', 7, 'd1');
+    assert.match(stored.notes.at(-1)?.body ?? '', /Сломалось/);
   });
 
   it('exports the description-updated reply', () => {

@@ -131,7 +131,7 @@ describe('classifyNote', () => {
     );
   });
 
-  it('routes a root @mira mention as root chat', () => {
+  it('routes an @mira mention with unknown text as unknown, not as chat', () => {
     assert.deepEqual(
       classifyNote({
         body: '@mira зачем этот helper?',
@@ -152,7 +152,22 @@ describe('classifyNote', () => {
           ],
         },
       }),
-      { kind: 'chat', channel: 'root' },
+      { kind: 'unknown' },
+    );
+  });
+
+  it('routes an @mira mention with unknown text inside a Mira thread as unknown', () => {
+    const discussion = findingThread();
+    discussion.notes.push({ id: 2, body: '@mira а это точно баг?', system: false, author: 'dev' });
+    assert.deepEqual(
+      classifyNote({
+        body: '@mira а это точно баг?',
+        system: false,
+        action: 'create',
+        author: 'dev',
+        discussion,
+      }),
+      { kind: 'unknown' },
     );
   });
 

@@ -100,6 +100,11 @@ export async function handleMrNote(note: IncomingMrNote, deps: HandleMrNoteDeps)
     return;
   }
 
+  if (intent.kind === 'unknown') {
+    await answerUnknown(note, discussion, deps);
+    return;
+  }
+
   await dispatchAssistant(note, intent.channel, discussion, deps);
 }
 
@@ -288,6 +293,25 @@ function queuedText(note: IncomingMrNote, deps: HandleMrNoteDeps, task: ChatQueu
     { kind: 'queued', task, model: modelOf(note, deps) },
     policy.locale,
   );
+}
+
+async function answerUnknown(
+  note: IncomingMrNote,
+  discussion: MrDiscussion | undefined,
+  deps: HandleMrNoteDeps,
+): Promise<void> {
+  const policy = deps.resolvePolicy(note.projectId);
+  await postChatAnswer(
+    note,
+    discussion,
+    deps,
+    composeChatStatus(deps.translator, { kind: 'unknown' }, policy.locale),
+  );
+
+  deps.logger.info('chatops.unknown', {
+    project_id: note.projectId,
+    mr_iid: note.mrIid,
+  });
 }
 
 async function dispatchCommand(

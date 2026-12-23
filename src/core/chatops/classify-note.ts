@@ -1,7 +1,7 @@
 /**
  * Deterministic Note-hook router: system commands stay a whitelist (review
- * aliases, ignore, rewrite-description); everything else is either a
- * conversation or silence. No LLM classification.
+ * aliases, ignore, rewrite-description); unknown `@mira` text gets a fixed
+ * reply; a reply in a Mira thread is conversation. No LLM classification.
  */
 import type { MrDiscussion } from '../ports/index.ts';
 import { isMiraReply } from './is-mira-reply.ts';
@@ -16,7 +16,8 @@ export type NoteSkipReason = 'system' | 'bot' | 'update' | 'own-reply' | 'unrela
 export type NoteIntent =
   | { kind: 'skip'; reason: NoteSkipReason }
   | { kind: 'command'; command: ChatOpsCommand }
-  | { kind: 'chat'; channel: 'thread' | 'root' };
+  | { kind: 'unknown' }
+  | { kind: 'chat'; channel: 'thread' };
 
 export interface ClassifyNoteInput {
   body: string;
@@ -29,9 +30,9 @@ export interface ClassifyNoteInput {
 }
 
 /**
- * Route an MR note. Commands win everywhere (emergency hatch). Replies in a
- * Mira-owned thread become conversation without requiring `@mira`. A new
- * root comment only becomes conversation when it tags `@mira`.
+ * Route an MR note. Commands win everywhere (emergency hatch). Any other note
+ * that tags `@mira` is an unknown command: a fixed reply, no model. Replies in
+ * a Mira-owned thread without `@mira` become conversation.
  */
 export function classifyNote(input: ClassifyNoteInput): NoteIntent {
   if (input.system)
@@ -53,13 +54,13 @@ export function classifyNote(input: ClassifyNoteInput): NoteIntent {
   if (command)
     return { kind: 'command', command };
 
+  if (mentionsMira(input.body))
+    return { kind: 'unknown' };
+
   const first = input.discussion?.notes[0];
 
   if (first && miraThreadKind(first.body))
     return { kind: 'chat', channel: 'thread' };
-
-  if (mentionsMira(input.body))
-    return { kind: 'chat', channel: 'root' };
 
   return { kind: 'skip', reason: 'unrelated' };
 }

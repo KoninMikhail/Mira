@@ -23,6 +23,7 @@ export type ChatStatusCopy =
   | { kind: 'ignore' }
   | { kind: 'unignore' }
   | { kind: 'help' }
+  | { kind: 'unknown' }
   | { kind: 'status'; running: number; lastReview: ChatStatusReview | undefined }
   | { kind: 'already-running' }
   | { kind: 'done'; task: ChatDoneKind }
@@ -84,6 +85,11 @@ export function composeChatStatus(
 
   if (copy.kind === 'help')
     return translator.text(locale, 'chatops', 'help');
+
+  if (copy.kind === 'unknown') {
+    const line = pickLine(translator, locale, 'unknown', random);
+    return `${line}\n\n${translator.text(locale, 'chatops', 'unknownHint')}`;
+  }
 
   if (copy.kind === 'status')
     return composeStatus(translator, locale, copy);

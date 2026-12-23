@@ -1,6 +1,6 @@
 {
   "modelFallback": "the model",
-  "help": "Mira commands in this MR:\n- `@mira review` — review the current commit; `--full` for a full pass\n- `@mira describe` — rewrite the MR description\n- `@mira ignore <fingerprint>` — hide a finding\n- `@mira unignore <fingerprint>` — show a hidden finding again\n- `@mira status` — what is running and when the last review ran\n- `@mira help` — this list\n\nQuestions in a Mira thread and `@mira` mentions with text still get an answer.",
+  "help": "Mira commands in this MR:\n- `@mira review` — review the current commit; `--full` for a full pass\n- `@mira describe` — rewrite the MR description\n- `@mira ignore <fingerprint>` — hide a finding\n- `@mira unignore <fingerprint>` — show a hidden finding again\n- `@mira status` — what is running and when the last review ran\n- `@mira help` — this list\n\nA reply in a Mira thread without `@mira` gets a model answer. Unknown text after `@mira` gets a short joke, no model.",
   "queued": {
     "reply": [
       "Got the tag. You are queued; I am calling {{model}} and already putting the kettle on for the answer.",
@@ -127,6 +127,14 @@
     "Mute lifted. The finding is on the radar again; the argument is yours now.",
     "Quiet mode off. The item is back on the list, the rest stays as it was."
   ],
+  "unknown": [
+    "I do not know that command. Not in the header, not under the magnifying glass. Try what I can do.",
+    "What kind of spell is that? That school of magic never taught it to me.",
+    "Unknown command. I do know where the tea is, but that is not a command, sadly.",
+    "My command vocabulary is short and this phrase is not in it. No offence; I am just a reviewer.",
+    "Sounds confident, but no such command exists. Like Saitama: list first, then the punch."
+  ],
+  "unknownHint": "Command list: `@mira help`.",
   "status": {
     "idle": "Nothing is running right now.",
     "running": "Commands in progress: {{count}}.",
