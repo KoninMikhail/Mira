@@ -7,4 +7,8 @@ export interface ReviewJob extends JobKey {
   trigger: TriggerKind;
   /** ISO-8601 timestamp of when the job was enqueued. */
   enqueuedAt: string;
+  /** ChatOps `@mira review`: the status note to edit when the review finishes. */
+  ackNoteId?: number;
+  /** ChatOps `@mira review`: discussion that holds {@link ackNoteId}. */
+  discussionId?: string;
 }

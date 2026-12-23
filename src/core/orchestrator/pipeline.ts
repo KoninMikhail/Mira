@@ -10,6 +10,7 @@
  */
 import type { CiContext } from '../../contracts/worker/index.ts';
 import { isPresent } from '../../shared/lib/guards/index.ts';
+import { composeChatStatus, statusBody, type ChatErrorKind } from '../chatops/index.ts';
 import {
   CI_GRACE_MS,
   CI_WAIT_TIMEOUT_MS,
@@ -33,6 +34,7 @@ import type {
   StateStore,
   Translator,
   VcsCiReader,
+  VcsWriter,
 } from '../ports/index.ts';
 import {
   composePresenceSummary,
@@ -87,6 +89,9 @@ export interface ReviewPipelineDeps {
   pickPresenceSummary?: (kind: PresenceAckKind, description: string) => string;
   ciGraceMs?: number;
   ciWaitTimeoutMs?: number;
+  /** Edits the ChatOps `@mira review` status note when dispatch cannot start. */
+  writer?: Pick<VcsWriter, 'updateNote'>;
+  publishReplies?: boolean;
 }
 
 /**
@@ -160,10 +165,12 @@ export function createReviewPipeline(deps: ReviewPipelineDeps): (job: ReviewJob)
         return;
       }
       deps.logger.warn('review.dispatch.gave_up', { ...logFields, waited_ms: ageMs });
+      await failChatStatus(deps, job, policy, 'timeout');
       return;
     }
     if (outcome === 'bus-unavailable') {
       deps.logger.warn('review.dispatch_bus_failed', logFields);
+      await failChatStatus(deps, job, policy, 'network');
       return;
     }
     if (outcome === 'dispatched')
@@ -176,6 +183,30 @@ export function createReviewPipeline(deps: ReviewPipelineDeps): (job: ReviewJob)
       outcome,
     });
   };
+}
+
+async function failChatStatus(
+  deps: ReviewPipelineDeps,
+  job: ReviewJob,
+  policy: ProjectPolicy,
+  error: ChatErrorKind,
+): Promise<void> {
+  if (deps.publishReplies !== true)
+    return;
+
+  const writer = deps.writer;
+  const ackNoteId = job.ackNoteId;
+  if (!isPresent(writer))
+    return;
+  if (!isPresent(ackNoteId))
+    return;
+
+  const text = composeChatStatus(
+    deps.translator,
+    { kind: 'error', error, model: policy.model },
+    policy.locale,
+  );
+  await writer.updateNote(job.projectId, job.mrIid, ackNoteId, statusBody(text));
 }
 
 type LogFields = { project_id: string; mr_iid: number; head_sha: string };

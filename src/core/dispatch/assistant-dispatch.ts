@@ -20,6 +20,7 @@ export type AssistantDispatch = (input: {
   thread: ThreadMessage[];
   discussionId: string | undefined;
   policy: ProjectPolicy;
+  ackNoteId?: number;
 }) => Promise<'dispatched' | 'skipped'>;
 
 type AssistantInput = Parameters<AssistantDispatch>[0];
@@ -45,12 +46,16 @@ function questionOf(note: IncomingMrNote): { role: 'user'; author?: string; body
 function commandMeta(input: AssistantInput) {
   const noteId = input.note.noteId;
   const discussionId = input.discussionId;
+  const ackNoteId = input.ackNoteId;
   return {
     ...(isPresent(noteId)
       ? { noteId }
       : {}),
     ...(isPresent(discussionId)
       ? { discussionId }
+      : {}),
+    ...(isPresent(ackNoteId)
+      ? { ackNoteId }
       : {}),
   };
 }

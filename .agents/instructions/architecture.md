@@ -74,8 +74,10 @@ A note hook goes to `classifyNote` (`core/chatops`):
 - rewrite-description becomes a `describe` command;
 - a dialogue in a Mira thread or a root `@mira` becomes a `reply` command. It is not a `ReviewJob`.
 
-Core posts the answer with `VcsWriter.addDiscussionNote` (marker `<!-- mira:reply -->`) or
-`updateMrDescription`.
+On a live publish, core first posts a status note in the same thread
+(`<!-- mira:status -->`) and later edits that note into the answer
+(`<!-- mira:reply -->`) or an error. Dry-run logs and does not post.
+Description rewrites still use `updateMrDescription`.
 
 ## Worker harness
 

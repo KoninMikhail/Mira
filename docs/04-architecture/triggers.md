@@ -139,8 +139,16 @@ Assistant: checkout → the pack's assistant prompt ([harness.md](../03-referenc
 (`MIRA_PUBLISHER=log`): engine + log, no POST. Out of scope: `@mira kill`.
 Editing the description is the rewrite-description command.
 
+On a live GitLab publish, core first posts a playful status note in the same
+thread (`<!-- mira:status -->`): queued, connecting to the model family
+(Claude, Deepseek, …), and the task. When the worker finishes, core **edits
+that same note** into the answer, the rewrite confirmation, a short
+"review ready" line, or a playful error that asks the user to tell their
+boss or the owner. `@mira ignore` posts a one-line confirmation.
+
 **Skip:** system notes, edits (`action` ≠ `create`), the bot's notes (username),
-its own replies with `<!-- mira:reply -->`.
+its own replies with `<!-- mira:reply -->`, and status notes with
+`<!-- mira:status -->`.
 
 Source: **Note Hook** (webhook). The `object_attributes.discussion_id` field is
 for `getDiscussion` and for replying in the thread; comment polling is not

@@ -227,6 +227,9 @@ async function main(): Promise<void> {
             ignoreStore: store,
             writer,
             resolvePolicy: policyFor,
+            resolveModel: (projectId, policy) => bridge.selectRoute(projectId, policy).model,
+            translator,
+            publishReplies,
             logger,
             now: () => new Date(),
             ...(botUsername
@@ -272,6 +275,8 @@ async function main(): Promise<void> {
       promptVersion: REVIEW_KEY_VERSION,
       partitionVersion: PARTITION_VERSION,
       ciReader: new GitLabCiReader(gitlabClient),
+      writer,
+      publishReplies,
       onWaiting: (job) => {
         const timer = setTimeout(() => {
           ciRetryTimers.delete(timer);

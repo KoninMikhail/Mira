@@ -1,10 +1,18 @@
+export { chatErrorKind } from './chat-error-kind.ts';
+export type { ChatErrorKind } from './chat-error-kind.ts';
 export { classifyNote } from './classify-note.ts';
 export type { ClassifyNoteInput, NoteIntent, NoteSkipReason } from './classify-note.ts';
+export { composeChatStatus } from './compose-chat-status.ts';
+export type { ChatDoneKind, ChatQueuedKind, ChatStatusCopy } from './compose-chat-status.ts';
 export { FINDING_MARKER_RE, MIRA_MENTION, SUMMARY_MARKER } from './constants.ts';
 export { findingMarker } from './finding-marker.ts';
 export { isMiraReply } from './is-mira-reply.ts';
+export { isMiraStatus } from './is-mira-status.ts';
 export { REPLY_MARKER } from './markers.ts';
 export { mentionsMira } from './mentions-mira.ts';
 export { miraThreadKind } from './mira-thread-kind.ts';
+export { modelFamilyLabel } from './model-family-label.ts';
 export { parseChatOps } from './parse-chat-ops.ts';
+export { replyBody, statusBody } from './status-body.ts';
+export { STATUS_MARKER } from './status-marker.ts';
 export type { ChatOpsCommand } from './types.ts';

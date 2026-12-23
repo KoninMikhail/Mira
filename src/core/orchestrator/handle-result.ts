@@ -6,7 +6,7 @@
 import type { WorkerFailure, WorkerResult } from '../../contracts/worker/index.ts';
 import { isPresent } from '../../shared/lib/guards/index.ts';
 import { DESCRIPTION_UPDATED_REPLY } from '../assistant/index.ts';
-import { REPLY_MARKER } from '../chatops/index.ts';
+import { chatErrorKind, composeChatStatus, replyBody, statusBody } from '../chatops/index.ts';
 import { isExplicitReview } from '../ci/index.ts';
 import type { CoreLogger } from '../dispatch/index.ts';
 import type { ProjectPolicy } from '../policy/index.ts';
@@ -40,7 +40,10 @@ export interface ResultHandlerDeps {
   reader: VcsReader;
   publisher: Publisher;
   store: StateStore;
-  writer: Pick<VcsWriter, 'updateMrDescription' | 'addDiscussionNote' | 'createNote'>;
+  writer: Pick<
+    VcsWriter,
+    'updateMrDescription' | 'addDiscussionNote' | 'createNote' | 'updateNote'
+  >;
   /** `MIRA_PUBLISHER=gitlab`, same switch as the legacy assistant. */
   publishReplies: boolean;
   translator: Translator;
@@ -116,6 +119,42 @@ export function createResultHandler(deps: ResultHandlerDeps): ResultHandler {
     await deps.writer.createNote(record.projectId, record.mrIid, body);
   }
 
+  function statusModel(record: CommandRecord, model?: string): string {
+    const named = isPresent(model) && model.trim() !== '';
+    if (named)
+      return model;
+    return deps.resolvePolicy(record.projectId).model;
+  }
+
+  async function editAck(record: CommandRecord, body: string): Promise<boolean> {
+    const ackNoteId = record.meta.ackNoteId;
+    if (!isPresent(ackNoteId))
+      return false;
+    await deps.writer.updateNote(record.projectId, record.mrIid, ackNoteId, body);
+    return true;
+  }
+
+  async function publishAckError(
+    record: CommandRecord,
+    failure: WorkerFailure,
+    model?: string,
+  ): Promise<void> {
+    const policy = deps.resolvePolicy(record.projectId);
+    const text = composeChatStatus(
+      deps.translator,
+      {
+        kind: 'error',
+        error: chatErrorKind(failure.code),
+        model: statusModel(record, model),
+      },
+      policy.locale,
+    );
+    const body = statusBody(text);
+    if (await editAck(record, body))
+      return;
+    await postReply(record, body);
+  }
+
   async function publishUnavailable(record: CommandRecord, failure: WorkerFailure): Promise<void> {
     const kind = unavailableKindFor(failure.code);
     const policy = deps.resolvePolicy(record.projectId);
@@ -166,6 +205,15 @@ export function createResultHandler(deps: ResultHandlerDeps): ResultHandler {
       result: result.outcome.output,
       freshSummary: explicitReview(record),
     });
+    if (isPresent(record.meta.ackNoteId) && deps.publishReplies) {
+      const policy = deps.resolvePolicy(record.projectId);
+      await editAck(
+        record,
+        statusBody(
+          composeChatStatus(deps.translator, { kind: 'done', task: 'review' }, policy.locale),
+        ),
+      );
+    }
     if (isPresent(reviewKey))
       await deps.store.record(reviewKey, result.outcome.output);
     await deps.ledger.finish(
@@ -182,10 +230,15 @@ export function createResultHandler(deps: ResultHandlerDeps): ResultHandler {
     record: CommandRecord,
     description: string,
   ): Promise<ResultDisposition> {
-    const body = `${REPLY_MARKER}\n\n${DESCRIPTION_UPDATED_REPLY}`;
+    const policy = deps.resolvePolicy(record.projectId);
+    const done = isPresent(record.meta.ackNoteId)
+      ? composeChatStatus(deps.translator, { kind: 'done', task: 'rewrite' }, policy.locale)
+      : DESCRIPTION_UPDATED_REPLY;
+    const body = replyBody(done);
     if (deps.publishReplies) {
       await deps.writer.updateMrDescription(record.projectId, record.mrIid, description);
-      await postReply(record, body);
+      if (!(await editAck(record, body)))
+        await postReply(record, body);
       deps.logger.info('assistant.rewrite_description', targetFields(record));
     } else
       deps.logger.info('assistant.rewrite_description.dry_run', {
@@ -204,9 +257,10 @@ export function createResultHandler(deps: ResultHandlerDeps): ResultHandler {
   }
 
   async function publishReply(record: CommandRecord, text: string): Promise<ResultDisposition> {
-    const body = `${REPLY_MARKER}\n\n${text}`;
+    const body = replyBody(text);
     if (deps.publishReplies) {
-      await postReply(record, body);
+      if (!(await editAck(record, body)))
+        await postReply(record, body);
       deps.logger.info('assistant.reply', targetFields(record));
     } else
       deps.logger.info('assistant.reply.dry_run', { ...targetFields(record), body });
@@ -240,6 +294,8 @@ export function createResultHandler(deps: ResultHandlerDeps): ResultHandler {
     }
     if (record.kind === 'review') {
       await publishUnavailable(record, failure);
+      if (deps.publishReplies && isPresent(record.meta.ackNoteId))
+        await publishAckError(record, failure);
       await deps.ledger.finish(record.commandId, record.attempt, terminalStatus, failure, now);
       return 'failed-published';
     }
@@ -249,6 +305,11 @@ export function createResultHandler(deps: ResultHandlerDeps): ResultHandler {
       code: failure.code,
       message: failure.message,
     });
+    if (deps.publishReplies) {
+      await publishAckError(record, failure);
+      await deps.ledger.finish(record.commandId, record.attempt, terminalStatus, failure, now);
+      return 'failed-published';
+    }
     await deps.ledger.finish(record.commandId, record.attempt, terminalStatus, failure, now);
     return 'failed-logged';
   }

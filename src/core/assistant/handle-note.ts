@@ -1,13 +1,22 @@
-import { classifyNote, type ChatOpsCommand, type ClassifyNoteInput } from '../chatops/index.ts';
 /**
  * Note-hook dispatcher: whitelist ChatOps commands, otherwise send the note
- * to the worker.
+ * to the worker. Live GitLab runs post a status note in the same thread first.
  */
+import { isPresent } from '../../shared/lib/guards/index.ts';
+import {
+  classifyNote,
+  composeChatStatus,
+  statusBody,
+  type ChatOpsCommand,
+  type ChatQueuedKind,
+  type ClassifyNoteInput,
+} from '../chatops/index.ts';
 import type { AssistantChannel, AssistantDispatch } from '../dispatch/index.ts';
 import type { ReviewJob } from '../domain/index.ts';
 import type { ProjectPolicy } from '../policy/index.ts';
-import type { IgnoreStore, MrDiscussion, VcsWriter } from '../ports/index.ts';
+import type { IgnoreStore, MrDiscussion, Translator, VcsWriter } from '../ports/index.ts';
 import { threadMessages } from './thread-messages.ts';
+import { postChatStatus, updateChatStatus } from './write-chat-status.ts';
 
 export interface HandleMrNoteLogger {
   info(message: string, fields?: Record<string, unknown>): void;
@@ -33,9 +42,13 @@ export interface HandleMrNoteDeps {
   ignoreStore: IgnoreStore;
   writer: VcsWriter;
   resolvePolicy: (projectId: string) => ProjectPolicy;
+  resolveModel: (projectId: string, policy: ProjectPolicy) => string;
+  translator: Translator;
   logger: HandleMrNoteLogger;
   now: () => Date;
   botUsername?: string;
+  /** `MIRA_PUBLISHER=gitlab`: post and edit ChatOps status notes. */
+  publishReplies: boolean;
   /** Sends chat and description requests to the worker. */
   assistantDispatch: AssistantDispatch;
 }
@@ -100,6 +113,94 @@ async function loadDiscussion(
   }
 }
 
+function discussionIdOf(
+  note: IncomingMrNote,
+  discussion: MrDiscussion | undefined,
+): string | undefined {
+  return note.discussionId ?? discussion?.id;
+}
+
+function modelOf(note: IncomingMrNote, deps: HandleMrNoteDeps): string {
+  const policy = deps.resolvePolicy(note.projectId);
+  try {
+    return deps.resolveModel(note.projectId, policy);
+  } catch {
+    return policy.model;
+  }
+}
+
+async function postStatus(
+  note: IncomingMrNote,
+  discussion: MrDiscussion | undefined,
+  deps: HandleMrNoteDeps,
+  text: string,
+): Promise<number | undefined> {
+  const body = statusBody(text);
+  if (!deps.publishReplies) {
+    deps.logger.info('chatops.status.dry_run', {
+      project_id: note.projectId,
+      mr_iid: note.mrIid,
+      body,
+    });
+    return undefined;
+  }
+
+  try {
+    return await postChatStatus(deps.writer, {
+      projectId: note.projectId,
+      mrIid: note.mrIid,
+      discussionId: discussionIdOf(note, discussion),
+      body,
+    });
+  } catch (cause) {
+    deps.logger.error('chatops.status.post_failed', {
+      project_id: note.projectId,
+      mr_iid: note.mrIid,
+      error: cause instanceof Error
+        ? cause.message
+        : String(cause),
+    });
+    return undefined;
+  }
+}
+
+async function editStatus(
+  note: IncomingMrNote,
+  deps: HandleMrNoteDeps,
+  ackNoteId: number | undefined,
+  text: string,
+): Promise<void> {
+  if (!deps.publishReplies || !isPresent(ackNoteId))
+    return;
+
+  try {
+    await updateChatStatus(deps.writer, {
+      projectId: note.projectId,
+      mrIid: note.mrIid,
+      noteId: ackNoteId,
+      body: statusBody(text),
+    });
+  } catch (cause) {
+    deps.logger.error('chatops.status.edit_failed', {
+      project_id: note.projectId,
+      mr_iid: note.mrIid,
+      note_id: ackNoteId,
+      error: cause instanceof Error
+        ? cause.message
+        : String(cause),
+    });
+  }
+}
+
+function queuedText(note: IncomingMrNote, deps: HandleMrNoteDeps, task: ChatQueuedKind): string {
+  const policy = deps.resolvePolicy(note.projectId);
+  return composeChatStatus(
+    deps.translator,
+    { kind: 'queued', task, model: modelOf(note, deps) },
+    policy.locale,
+  );
+}
+
 async function dispatchCommand(
   note: IncomingMrNote,
   command: ChatOpsCommand,
@@ -108,6 +209,13 @@ async function dispatchCommand(
 ): Promise<void> {
   if (command.kind === 'ignore') {
     await deps.ignoreStore.ignore(note.projectId, note.mrIid, command.fingerprint);
+    const policy = deps.resolvePolicy(note.projectId);
+    await postStatus(
+      note,
+      discussion,
+      deps,
+      composeChatStatus(deps.translator, { kind: 'ignore' }, policy.locale),
+    );
 
     deps.logger.info('chatops.ignore', {
       project_id: note.projectId,
@@ -126,13 +234,31 @@ async function dispatchCommand(
   if (note.headSha === '')
     return;
 
-  await deps.enqueueReview({
+  const ackNoteId = await postStatus(note, discussion, deps, queuedText(note, deps, 'review'));
+  const discussionId = discussionIdOf(note, discussion);
+  const accepted = await deps.enqueueReview({
     projectId: note.projectId,
     mrIid: note.mrIid,
     headSha: note.headSha,
     trigger: 'chatops',
     enqueuedAt: deps.now().toISOString(),
+    ...(isPresent(ackNoteId)
+      ? { ackNoteId }
+      : {}),
+    ...(isPresent(discussionId)
+      ? { discussionId }
+      : {}),
   });
+
+  if (accepted === false) {
+    const policy = deps.resolvePolicy(note.projectId);
+    await editStatus(
+      note,
+      deps,
+      ackNoteId,
+      composeChatStatus(deps.translator, { kind: 'already-running' }, policy.locale),
+    );
+  }
 
   deps.logger.info('chatops.review', {
     project_id: note.projectId,
@@ -151,19 +277,51 @@ async function dispatchAssistant(
   if (note.headSha === '')
     return;
 
+  const task: ChatQueuedKind = channel === 'rewrite-description'
+    ? 'rewrite'
+    : 'reply';
+  const thread = discussion
+    ? threadMessages(discussion, deps.botUsername)
+    : [];
+  const ackNoteId = await postStatus(note, discussion, deps, queuedText(note, deps, task));
+
   try {
-    const thread = discussion
-      ? threadMessages(discussion, deps.botUsername)
-      : [];
-    const discussionId = note.discussionId ?? discussion?.id;
-    await deps.assistantDispatch({
+    const discussionId = discussionIdOf(note, discussion);
+    const outcome = await deps.assistantDispatch({
       note,
       channel,
       thread,
       discussionId,
       policy: deps.resolvePolicy(note.projectId),
+      ...(isPresent(ackNoteId)
+        ? { ackNoteId }
+        : {}),
     });
+    if (outcome === 'skipped') {
+      const policy = deps.resolvePolicy(note.projectId);
+      await editStatus(
+        note,
+        deps,
+        ackNoteId,
+        composeChatStatus(
+          deps.translator,
+          { kind: 'error', error: 'generic', model: modelOf(note, deps) },
+          policy.locale,
+        ),
+      );
+    }
   } catch (cause) {
+    const policy = deps.resolvePolicy(note.projectId);
+    await editStatus(
+      note,
+      deps,
+      ackNoteId,
+      composeChatStatus(
+        deps.translator,
+        { kind: 'error', error: 'generic', model: modelOf(note, deps) },
+        policy.locale,
+      ),
+    );
     deps.logger.error('assistant.failed', {
       project_id: note.projectId,
       mr_iid: note.mrIid,

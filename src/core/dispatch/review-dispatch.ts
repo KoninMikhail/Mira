@@ -43,7 +43,16 @@ export function createReviewDispatch(deps: { dispatcher: CommandDispatcher }): R
           ? { ci }
           : {}),
       },
-      meta: { reviewKey: input.reviewKey, trigger: input.job.trigger },
+      meta: {
+        reviewKey: input.reviewKey,
+        trigger: input.job.trigger,
+        ...(isPresent(input.job.ackNoteId)
+          ? { ackNoteId: input.job.ackNoteId }
+          : {}),
+        ...(isPresent(input.job.discussionId)
+          ? { discussionId: input.job.discussionId }
+          : {}),
+      },
     });
     if (outcome === 'no-diff-refs')
       return 'not-ready';

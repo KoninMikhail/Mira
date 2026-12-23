@@ -24,6 +24,15 @@ function seedUnavailableCopy(translator: FakeTranslator): void {
   translator.setText('en', 'unavailable', 'technical', 'Detail: {{detail}}');
 }
 
+function seedChatopsCopy(translator: FakeTranslator): void {
+  translator.setText('en', 'chatops', 'modelFallback', 'the model');
+  translator.setText('en', 'chatops', 'errorFooter', 'Tag me again.');
+  translator.setList('en', 'chatops', 'done.review', ['Review finished.']);
+  translator.setList('en', 'chatops', 'done.rewrite', ['Rewrote the MR description.']);
+  for (const kind of ['auth', 'rate-limit', 'model', 'network', 'timeout', 'output', 'generic'])
+    translator.setList('en', 'chatops', `error.${kind}`, [`Failed (${kind}).`]);
+}
+
 export function resultHarness(overrides?: Partial<ResultHandlerDeps>): {
   deps: ResultHandlerDeps;
   handler: ReturnType<typeof createResultHandler>;
@@ -47,6 +56,7 @@ export function resultHarness(overrides?: Partial<ResultHandlerDeps>): {
   });
   const translator = new FakeTranslator();
   seedUnavailableCopy(translator);
+  seedChatopsCopy(translator);
   const ledger = new InMemoryCommandLedger();
   const publisher = new CapturingPublisher();
   const store = new InMemoryStateStore();

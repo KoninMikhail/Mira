@@ -10,4 +10,6 @@ export interface CommandMeta {
   noteId?: number;
   /** Describe/reply: where the confirmation / reply is posted. */
   discussionId?: string;
+  /** ChatOps status note that core edits in place. */
+  ackNoteId?: number;
 }
