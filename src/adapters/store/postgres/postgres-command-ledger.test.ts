@@ -175,6 +175,28 @@ void test('PostgresCommandLedger: insert reports exists or inserted from RETURNI
     assert.ok(insert.text.includes('ON CONFLICT (command_id) DO NOTHING RETURNING command_id'));
 });
 
+void test('PostgresCommandLedger: listActive filters by MR and in-flight status', async () => {
+  const row = commandRow({
+    deadline_at: new Date('2026-01-01T00:15:00.000Z'),
+    due_at: new Date('2026-01-01T00:02:00.000Z'),
+    created_at: new Date(t0),
+    updated_at: new Date(t0),
+  });
+  const { pool, queries } = createScriptedPool((text) =>
+    text.includes('SELECT * FROM worker_command')
+      ? [row]
+      : [],
+  );
+  const ledger = new PostgresCommandLedger({ pool });
+
+  assert.deepEqual(await ledger.listActive('group/app', 42, 10), [mappedRecord()]);
+
+  const select = queries.find((query) => query.text.includes('status IN'));
+  assert.ok(select);
+  assert.deepEqual(select.params, ['group/app', 42, 10]);
+  assert.match(select.text, /project_id = \$1 AND mr_iid = \$2/);
+});
+
 void test('PostgresCommandLedger: drops an old jsonb column from the mapped record', async () => {
   const row = commandRow({
     deadline_at: new Date('2026-01-01T00:15:00.000Z'),

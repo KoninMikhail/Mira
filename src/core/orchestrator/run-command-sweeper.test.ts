@@ -38,6 +38,7 @@ void test('the sweeper loop stops after the signal aborts', async () => {
       return ledger.claimDue(now, limit, rebuild);
     },
     overdue: (now, graceMs, limit) => ledger.overdue(now, graceMs, limit),
+    listActive: (projectId, mrIid, limit) => ledger.listActive(projectId, mrIid, limit),
   };
 
   await runCommandSweeper({
