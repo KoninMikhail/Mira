@@ -63,6 +63,28 @@ function sampleResult(over: Partial<ReviewResult> = {}): ReviewResult {
   };
 }
 
+void test('pilot observations contain only live visible findings, not progress or unavailable summaries', async () => {
+  const writer = new FakeVcsWriter();
+  const ignoreStore = new FakeIgnoreStore();
+  const seen: string[][] = [];
+  const publisher = new GitLabPublisher({
+    writer,
+    ignoreStore,
+    onPublished: async (_job, _publication, keys) => {
+      seen.push(keys);
+    },
+  });
+  const publication = { id: 'review-1', automatic: true };
+  const result = sampleResult();
+  const [first, second] = result.findings;
+  assert.ok(first && second);
+  await ignoreStore.ignore(job.projectId, job.mrIid, findingFingerprint(first));
+  await publisher.publish({ job, publication, result: presenceAckResult('starting', 'green') });
+  await publisher.publish({ job, publication, result: unavailableReviewResult('unavailable') });
+  await publisher.publish({ job, publication, result });
+  assert.deepEqual(seen, [[findingFingerprint(second)]]);
+});
+
 void test('conflict cleanup deletes only standalone bot waits for the original SHA', async () => {
   const writer = new FakeVcsWriter();
   const publisher = new GitLabPublisher({ writer, botUsername: 'mira' });

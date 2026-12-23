@@ -32,6 +32,7 @@
     "es-toolkit": "^1.54.0",
     "i18next": "^27.2.13",
     "openai": "^7.74.1",
+    "write-excel-file": "4.1.23",
     "yaml": "^2.9.1"
   },
   "devDependencies": {

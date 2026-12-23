@@ -38,6 +38,11 @@ export interface GitLabPublisherLogger {
 
 export interface GitLabPublisherOptions {
   writer: VcsWriter;
+  onPublished?: (
+    job: JobKey,
+    publication: NonNullable<PublishInput['publication']>,
+    fingerprints: string[],
+  ) => Promise<void>;
   botUsername?: string;
   ignoreStore?: IgnoreStore;
   logger?: GitLabPublisherLogger;
@@ -64,9 +69,11 @@ export class GitLabPublisher implements Publisher {
   readonly #resolvePosition: GitLabPublisherOptions['resolvePosition'];
   readonly #localeFor: GitLabPublisherOptions['localeFor'];
   readonly #translator: Translator;
+  readonly #onPublished: GitLabPublisherOptions['onPublished'];
 
   constructor(options: GitLabPublisherOptions) {
     this.#writer = options.writer;
+    this.#onPublished = options.onPublished;
     this.#botUsername = options.botUsername;
     this.#ignoreStore = options.ignoreStore;
     this.#logger = options.logger;
@@ -243,6 +250,9 @@ export class GitLabPublisher implements Publisher {
     }
 
     const approval = await this.#syncApproval(job, result, input.readiness);
+
+    if (input.publication)
+      await this.#onPublished?.(job, input.publication, [...activeFingerprints]);
 
     this.#logger?.info('gitlab.publish', {
       project_id: projectId,

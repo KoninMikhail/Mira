@@ -8,6 +8,7 @@ import http from 'node:http';
 import type { ReviewJob } from '../../core/domain/index.ts';
 import type { ProjectPolicy } from '../../core/policy/types.ts';
 import type { AdminSecretsSurface } from './admin-secrets-surface.ts';
+import { serveAnalytics } from './analytics/serve-analytics.ts';
 import { authorizeAdmin } from './authorize-admin.ts';
 import { dispatchAdminSecrets } from './dispatch-admin-secrets.ts';
 import { isAdminSecretsPath } from './is-admin-secrets-path.ts';
@@ -15,7 +16,12 @@ import { isOperatorMcpPath } from './is-operator-mcp-path.ts';
 import { mrEventToJob } from './mr-event-to-job.ts';
 import { parseWebhookEvent } from './parse-webhook-event.ts';
 import { verifyToken } from './verify-token.ts';
-import type { MrWebhookEvent, NoteWebhookEvent, PipelineWebhookEvent } from './webhook-event.ts';
+import type {
+  MrWebhookEvent,
+  NoteWebhookEvent,
+  PipelineWebhookEvent,
+  WebhookEvent,
+} from './webhook-event.ts';
 
 export interface WebhookServerLogger {
   info(msg: string, fields?: Record<string, unknown>): void;
@@ -25,6 +31,8 @@ export interface WebhookServerLogger {
 
 export interface CreateWebhookServerOptions {
   secret: string;
+  analytics?: Parameters<typeof serveAnalytics>[2];
+  onPilotWebhook?: (event: WebhookEvent, payload: unknown, eligible: boolean) => Promise<void>;
   policyFor: (projectId: string) => ProjectPolicy;
   enqueue: (job: ReviewJob) => void;
   onNote?: (note: NoteWebhookEvent) => void;
@@ -60,6 +68,11 @@ async function handleRequest(
   now: () => Date,
 ): Promise<void> {
   const { method, url } = req;
+  const path = url?.split('?', 1)[0];
+  if (options.analytics && (path === '/analytics' || path === '/api/v1/analytics/export')) {
+    await serveAnalytics(req, res, options.analytics, now());
+    return;
+  }
 
   if (method === 'GET' && url === '/healthz') {
     res.writeHead(200, { 'content-type': 'application/json' });
@@ -138,6 +151,11 @@ async function handleRequest(
   }
 
   try {
+    if (options.onPilotWebhook && event.kind !== 'pipeline') {
+      const eligible =
+        event.kind === 'mr' && !!mrEventToJob(event, options.policyFor(event.projectId), now);
+      await options.onPilotWebhook(event, payload, eligible);
+    }
     if (event.kind !== 'note')
       await options.onReadiness?.(event);
   } catch {

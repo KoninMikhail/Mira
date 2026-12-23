@@ -17,6 +17,7 @@ import {
   PostgresStateStore,
 } from '../adapters/store/postgres/index.ts';
 import { PostgresReviewStatusQuery } from '../adapters/store/postgres/operator-query.ts';
+import { PilotAnalytics } from '../adapters/store/postgres/pilot-analytics.ts';
 import { SqliteStateStore } from '../adapters/store/sqlite/index.ts';
 import { SqliteReviewStatusQuery } from '../adapters/store/sqlite/operator-query.ts';
 import type { MrDiffRefs } from '../adapters/vcs/gitlab/index.ts';
@@ -27,6 +28,7 @@ import {
   GitLabReader,
   GitLabWriter,
 } from '../adapters/vcs/gitlab/index.ts';
+import { readAnalyticsConfig } from '../config/analytics.ts';
 import { readExecutionSettings } from '../config/execution.ts';
 import {
   applyEnvFileIfPresent,
@@ -85,6 +87,7 @@ import type {
 import type { Logger } from '../observability/index.ts';
 import { createLogger, createMetricRegistry, METRIC_NAMES } from '../observability/index.ts';
 import { isPresent } from '../shared/lib/guards/index.ts';
+import { webhookFacts } from './api/analytics/webhook-facts.ts';
 import { createOperatorMcpHandler } from './api/create-operator-mcp-handler.ts';
 import type { NoteWebhookEvent } from './api/index.ts';
 import { runApiServer } from './api/index.ts';
@@ -135,6 +138,7 @@ async function main(): Promise<void> {
   const loadedEnv = applyEnvFileIfPresent(envPath);
   const role: Role = parseRole(process.env['ROLE']);
   const config = loadConfig();
+  const analyticsConfig = readAnalyticsConfig();
   const logger = createLogger({ base: { service: 'mira', role } });
 
   if (loadedEnv)
@@ -170,7 +174,14 @@ async function main(): Promise<void> {
     throw new Error(`ROLE=${role} requires MIRA_STORE=postgres (worker command ledger)`);
   const queue = await createQueue(logger);
   const botUsername = await resolveBotUsername(reader, logger);
+  const pool = await createPgPool(databaseUrl());
+  await migratePostgres(pool);
+  const pilot = analyticsConfig
+    ? new PilotAnalytics(pool, analyticsConfig.projects)
+    : undefined;
+  await pilot?.initialize();
   const publisher = createPublisher({
+    ...(pilot && { pilot }),
     store,
     writer,
     logger,
@@ -181,8 +192,6 @@ async function main(): Promise<void> {
   });
   const publishReplies = (process.env['MIRA_PUBLISHER'] ?? 'log').trim().toLowerCase() === 'gitlab';
 
-  const pool = await createPgPool(databaseUrl());
-  await migratePostgres(pool);
   const watches = new PostgresCiWatch(pool);
   const ciReader = new GitLabCiReader(gitlabClient);
   const clock = { now: () => new Date() };
@@ -253,6 +262,18 @@ async function main(): Promise<void> {
         port: healthPort(),
         signal: controller.signal,
         secret: config.gitlab.webhookSecret,
+        ...(pilot
+          && analyticsConfig && {
+            analytics: { ...analyticsConfig, rows: pilot.rows.bind(pilot) },
+            onPilotWebhook: async (event, payload, eligible) => {
+              if (event.kind !== 'pipeline' && pilot.projects.includes(event.projectId))
+                await pilot.record(
+                  event.projectId,
+                  event.mrIid,
+                  webhookFacts(event, payload, eligible, botUsername, clock.now()),
+                );
+            },
+          }),
         policyFor,
         onReadiness: (event) => watches.wake(event.projectId, event.mrIid, event.headSha),
         enqueue: (job: ReviewJob) => {
@@ -383,6 +404,7 @@ function requiredRabbitUrl(): string {
  * the bot has write access to pilot repos (🔑P2).
  */
 function createPublisher(options: {
+  pilot?: PilotAnalytics;
   store: IgnoreStore;
   writer: GitLabWriter;
   logger: Logger;
@@ -399,6 +421,17 @@ function createPublisher(options: {
 
     return new GitLabPublisher({
       writer,
+      ...(options.pilot && {
+        onPublished: async (job, publication, fingerprints) => {
+          const at = new Date().toISOString();
+          await options.pilot?.record(job.projectId, job.mrIid, [
+            { kind: publication.automatic
+              ? 'auto'
+              : 'explicit', key: publication.id, at },
+            ...fingerprints.map((key) => ({ kind: 'finding' as const, key, at })),
+          ]);
+        },
+      }),
       ...(botUsername && { botUsername }),
       ignoreStore: store,
       logger,

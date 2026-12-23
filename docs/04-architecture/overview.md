@@ -9,6 +9,7 @@ monolith**: a core image (`api`, `orchestrator`) and a worker image.
 > Product context — [../01-concepts/overview.md](../01-concepts/overview.md).
 > Rationale for the key decisions — [adr/README.md](./adr/README.md).
 > CLI worker images — [ADR 003](./adr/003-worker-api-and-cli-images.md).
+> Pilot analytics observations and scoped exports — [ADR 006](./adr/006-pilot-observations.md).
 
 ## The main invariant: the hexagon
 

@@ -6,6 +6,8 @@ import type { JobKey } from '../../domain/index.ts';
 export interface PublishInput {
   job: JobKey;
   result: ReviewResult;
+  /** Present only for completed worker reviews; stable across result redelivery. */
+  publication?: { id: string; automatic: boolean };
   readiness?: Readiness | undefined;
   /** Start a new note rather than reusing a protected pre-conflict wait thread. */
   afterConflict?: boolean;

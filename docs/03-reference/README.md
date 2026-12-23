@@ -7,6 +7,7 @@ Facts from the code: env, ports, domain, schemas, policy, CLI, external APIs. Mi
 | File | Contents |
 | --- | --- |
 | [environment.md](./environment.md) | Environment variables (required / optional) |
+| [pilot-analytics.md](./pilot-analytics.md) | Pilot dashboard, trend windows, metric definitions, assessments and file exports |
 | [ports.md](./ports.md) | `core` ports and implementations in `adapters` |
 | [domain-types.md](./domain-types.md) | Domain types in `src/core/domain` |
 | [worker-contract.md](./worker-contract.md) | Worker wire contract: commands, results, limits, errors |

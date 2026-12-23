@@ -239,6 +239,7 @@ export function createResultHandler(deps: ResultHandlerDeps): ResultHandler {
       job,
       ...(status && { readiness: status }),
       result: result.outcome.output,
+      publication: { id: record.commandId, automatic: !explicitReview(record) },
       freshSummary: explicitReview(record),
     });
     if (isPresent(record.meta.ackNoteId) && deps.publishReplies) {

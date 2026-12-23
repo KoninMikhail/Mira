@@ -187,6 +187,7 @@ void test('a succeeded review is published once and then finished', async () => 
     {
       job: { projectId: 'group/app', mrIid: 42, headSha: head },
       result: review,
+      publication: { id: 'r1', automatic: true },
       freshSummary: false,
     },
   ]);
@@ -202,6 +203,7 @@ void test('an explicit review posts a fresh summary', async () => {
   );
   assert.equal(disposition, 'published');
   assert.equal(harness.publisher.published[0]?.freshSummary, true);
+  assert.deepEqual(harness.publisher.published[0]?.publication, { id: 'r1', automatic: false });
 });
 
 void test('a review whose head moved is stale and unpublished', async () => {

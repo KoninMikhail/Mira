@@ -108,6 +108,10 @@ Reference: [`harness.md`](../../docs/03-reference/harness.md).
 
 ## Principles
 
+Opt-in pilot analytics records scoped webhook facts and live findings in Postgres, not the
+worker contract or process counters. The API serves `/analytics` and a read-key file export.
+See [pilot analytics](../../docs/03-reference/pilot-analytics.md).
+
 - Test core without the network: fakes in `src/core/ports/fakes/index.ts` and `src/worker/testing/fakes.ts`.
 - Idempotency: `prompt_version` + `partition_version` are part of the store key. Bump them to force a re-review.
 - The worker holds no state and no core secrets. All state lives in Postgres.
