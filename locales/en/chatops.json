@@ -2,7 +2,7 @@
   "modelFallback": "the model",
   "rewriteChanged": "The MR description changed while I was drafting. I kept the latest version. Run `@mira describe` again to update it.",
   "rewriteIncomplete": "My draft lost or changed a link, issue reference or checklist item. I kept the original description. You can retry with `@mira describe`.",
-  "help": "Mira commands in this MR:\n- `@mira review` — review the current commit; `--full` for a full pass\n- `@mira describe` — rewrite the MR description\n- `@mira ignore <fingerprint>` — hide a finding\n- `@mira unignore <fingerprint>` — show a hidden finding again\n- `@mira status` — what is running and when the last review ran\n- `@mira help` — this list\n\nA reply in a Mira thread without `@mira` gets a model answer. Unknown text after `@mira` gets a short joke, no model.",
+  "help": "💬 Tag me with `@mira` in any discussion on this MR. Try `@mira why could this be null?` or `@mira show me an example`. To check one fix, reply to the finding with `@mira check my fix`.\n\nTag me for each question. Without `@mira` I stay out of the conversation, even in my own threads.\n\nMira commands in this MR:\n- `@mira review` — review the current commit; `--full` for a full pass\n- `@mira describe` — rewrite the MR description\n- `@mira ignore <fingerprint>` — hide a finding\n- `@mira unignore <fingerprint>` — show a hidden finding again\n- `@mira status` — what is running and when the last review ran\n- `@mira help` — this list",
   "queued": {
     "reply": [
       "Got the tag. You are queued; I am calling {{model}} and already putting the kettle on for the answer.",

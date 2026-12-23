@@ -4,13 +4,33 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { readHarnessTree } from '../../adapters/harness/fs/index.ts';
-import { sampleDescribeCommand } from '../../contracts/worker/fixtures.ts';
+import { sampleDescribeCommand, sampleReplyCommand } from '../../contracts/worker/fixtures.ts';
 import { renderAssistantPrompt } from '../../worker/handlers/render-assistant-prompt.ts';
 import { renderReviewPrompt } from '../../worker/handlers/review/index.ts';
 import { buildHarnessCatalog } from '../../worker/harness/index.ts';
 import { promptMrView } from '../../worker/shared/index.ts';
 
 const BUILTIN_DIR = path.resolve('harness');
+
+test('a targeted fix check gets the thread, current SHA and limits on side effects', async () => {
+  const pack = buildHarnessCatalog(await readHarnessTree(BUILTIN_DIR)).forModel('any-model');
+  const view = promptMrView(sampleReplyCommand(), undefined);
+  const prompt = renderAssistantPrompt(
+    pack.files['prompts/assistant.md'],
+    view,
+    {
+      chatKind: 'thread',
+      userMessage: '@mira проверь моё исправление',
+      thread: [{ role: 'user', body: 'Null check in src/a.ts:42', author: 'alice' }],
+    },
+    [],
+  );
+  assert.ok(prompt.includes('Null check in src/a.ts:42'));
+  assert.ok(prompt.includes('@mira проверь моё исправление'));
+  assert.ok(prompt.includes(`актуальным кодом на \`${view.headSha}\``));
+  assert.ok(prompt.includes('Не закрывай тред, не меняй код и не ставь Approve'));
+  assert.ok(prompt.includes('Не проводи полное ревью'));
+});
 
 test('description rewrites and both review modes receive the original author context', async () => {
   const pack = buildHarnessCatalog(await readHarnessTree(BUILTIN_DIR)).forModel('any-model');

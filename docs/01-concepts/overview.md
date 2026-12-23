@@ -90,7 +90,7 @@ Additionally:
 | MR author (developer) | Opens an MR → within minutes gets a structured review and a list of risks; fixes them before a human arrives. |
 | Human reviewer | Sees the bot's pre-review and focuses on the hard parts, not the routine. |
 | Team lead | Sees the summary on the MR and tracks review quality and metrics for the team. |
-| The bot itself (Mira) | `@mira review` (including «давай новое ревью») / `@mira ignore` — review commands; «улучши описание MR» — rewrite the description; a reply in a finding/summary thread — a dialogue without `@mira`; `@mira` with an unknown command — a short joke and a hint to `@mira help`, without a model. |
+| The bot itself (Mira) | `@mira review` forces a review; `@mira describe` updates the description. Ask `@mira why is this risky?` or `@mira check my fix` in any MR discussion. Tag Mira for each question; untagged replies stay between humans. |
 
 ## Success criteria
 

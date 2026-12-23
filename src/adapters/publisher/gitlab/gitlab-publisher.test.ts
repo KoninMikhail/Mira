@@ -149,6 +149,7 @@ void test('CI progress edits the same wait, preserves copy and never resolves fi
   const notes = await writer.listNotes(job.projectId, job.mrIid);
   assert.equal(notes.length, 1);
   assert.match(notes[0]?.body ?? '', /Жду CI[\s\S]+1 из 2/);
+  assert.doesNotMatch(notes[0]?.body ?? '', /Хочешь обсудить ревью/);
   const discussions = await writer.listDiscussions(job.projectId, job.mrIid);
   assert.ok(discussions.every((item) => !item.resolved));
 });
@@ -221,6 +222,8 @@ void test('GitLabPublisher: summary and findings read like Mira, not a ticket du
   const summary = (await writer.listNotes(job.projectId, job.mrIid))[0]?.body ?? '';
   assert.ok(summary.includes('**Вердикт: есть риски**'));
   assert.ok(summary.includes('Нашла: **1 важное**'));
+  assert.ok(summary.includes('`@mira проверь моё исправление`'));
+  assert.ok(summary.includes('Без `@mira` я в разговор не вмешиваюсь'));
   assert.equal(summary.includes('critical'), false);
   assert.equal(summary.includes('[major · bug]'), false);
 
@@ -229,6 +232,22 @@ void test('GitLabPublisher: summary and findings read like Mira, not a ticket du
   assert.ok(body.includes('**Важно** · баг · `src/a.ts:10`'));
   assert.ok(body.includes('*Почему:* упадём на .id'));
   assert.ok(body.includes('*Как поправить:* верни earlier, если user нет'));
+  assert.ok(body.includes('`@mira как это исправить?`'));
+});
+
+void test('each finding invites a reply, with a neutral prompt for critical risks', async () => {
+  const writer = new FakeVcsWriter();
+  const publisher = new GitLabPublisher({ writer, localeFor: () => 'en' });
+  const findings = (['critical', 'major', 'minor'] as const).map((severity) =>
+    finding({ severity, category: 'bug', filePath: `${severity}.ts`, message: 'Unexpected null' }),
+  );
+  await publisher.publish({ job, result: sampleResult({ findings }) });
+  const discussions = await writer.listDiscussions(job.projectId, job.mrIid);
+  assert.equal(discussions.length, 3);
+  for (const discussion of discussions) assert.match(discussion.notes[0]?.body ?? '', /`@mira/);
+  const critical = discussions[0]?.notes[0]?.body ?? '';
+  assert.match(critical, /`@mira how can I reproduce this\?`/);
+  assert.doesNotMatch(critical, /💬/);
 });
 
 void test('GitLabPublisher: first publish creates summary note and finding discussions', async () => {
@@ -440,6 +459,7 @@ void test('GitLabPublisher: unavailable review is a playful note, not OK / 0 fin
   assert.ok(body.includes(SUMMARY_MARKER));
   assert.ok(body.includes('ключи меня предали'));
   assert.ok(body.includes('@mira review'));
+  assert.doesNotMatch(body, /Хочешь обсудить ревью/);
   assert.equal(body.includes('можно мержить'), false);
   assert.equal(body.includes('Нашла:'), false);
   assert.equal(body.includes('Что не доглядела'), false);
@@ -615,6 +635,7 @@ void test('GitLabPublisher: locale en uses the english chrome', async () => {
   const body = (await writer.listNotes(job.projectId, job.mrIid))[0]?.body ?? '';
   assert.ok(body.includes('## Review'));
   assert.ok(body.includes('**Verdict: ok to merge**'));
+  assert.ok(body.includes('`@mira check my fix`'));
   assert.equal(body.includes('Сделала ревью'), false);
 });
 

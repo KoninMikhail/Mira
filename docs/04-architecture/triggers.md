@@ -130,28 +130,31 @@ Command parser: `src/core/chatops/parse-chat-ops.ts`. Note router: `classifyNote
 | `@mira help` | `{ kind: 'help' }` — a reply with the command list, no model. A bare `@mira` with nothing after it gets the same reply |
 | `@mira describe` | `{ kind: 'rewrite-description' }` — same as the natural-language rewrite below |
 | `@mira` + «улучши/перепиши … описание / mr сообщение» | `{ kind: 'rewrite-description' }` — the assistant writes the description, `VcsWriter.updateMrDescription`, a short reply in the thread |
-| `@mira` + text that matches no command (for example `@mira why is this helper here?`) | Fixed reply, no model: a random line from `chatops.unknown` (locales) and the hint `chatops.unknownHint` with `@mira help`. Applies at the root and inside a Mira thread |
+| Malformed `ignore` / `unignore`, unsupported slash commands or `@mira dance` | Local joke and `@mira help` hint, no model |
 
-Commands **always** win (including inside a Mira thread). The router does not
-use an LLM. `help`, `status`, and `describe` match only when they are the whole
-request (`@mira help me` is a question, so it gets the unknown-text reply, not
-the help list). `help`, `status`, `unignore`, the unknown-text reply, and the
-bare mention answer in the thread with `<!-- mira:reply -->` and do not call
-the model.
+Each request needs a fresh, standalone `@mira` in the new note. Markdown
+block quotes, code blocks, inline code and HTML comments do not count. The
+first visible mention addresses the request. Commands take priority in any
+discussion. `help`, `status`, and `describe` must be the whole request:
+`@mira help me understand this retry` goes to the assistant.
 
 ### Dialogue (→ assistant, not a `ReviewJob`)
 
 | Signal | Channel | Action |
 | --- | --- | --- |
-| A reply without `@mira` in a thread whose first note has `<!-- mira:finding:… -->` or `<!-- mira:summary -->` | `thread` | `AssistantEngine.reply` → a note in the **same** discussion |
-| `@mira` with text that is not a command, at the root or in a Mira thread | — (`unknown`) | Fixed reply in the **same** discussion, no model (see the command table) |
-| Other comments | — | skip (`unrelated`) |
+| `@mira why is this helper here?` on the MR | `root` | Answer the question using the current MR context |
+| `@mira check my fix` in a human or bot discussion | `thread` | Answer in that discussion using earlier messages and the original diff location when available |
+| No explicit mention, even under Mira's own finding, summary or reply | — | Skip without fetching the discussion, posting a status or calling the worker |
 
-The root channel (`root`, a new root comment answered by the model) is no
-longer produced by the router. The worker contract still accepts it.
+Completed summaries and findings include short examples of how to ask. A
+follow-up is a new `reply` command. Only messages before the question enter
+the history; the original question (including snippets) is sent separately.
+The worker checks the specific issue against the head at dispatch, not the
+old anchor or the note webhook SHA. This does not resolve the thread, change
+approval or enqueue a review. To force another review, use `@mira review`.
 
-Assistant: checkout → the pack's assistant prompt ([harness.md](../03-reference/harness.md)) →
-`VcsWriter.addDiscussionNote` (marker `<!-- mira:reply -->`). Dry-run
+The worker uses the pack's [assistant prompt](../03-reference/harness.md).
+Core publishes the result with `<!-- mira:reply -->`. Dry-run
 (`MIRA_PUBLISHER=log`): engine + log, no POST. Out of scope: `@mira kill`.
 Editing the description is the rewrite-description command.
 

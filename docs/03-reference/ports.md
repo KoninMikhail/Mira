@@ -110,6 +110,7 @@ interface MrNote {
   id: number;
   body: string;
   author?: string;
+  position?: { path: string; line?: number }; // Original diff anchor, old side for deletions.
   system: boolean;
 }
 

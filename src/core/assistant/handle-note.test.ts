@@ -174,12 +174,18 @@ describe('handleMrNote', () => {
     }
   });
 
-  it('answers unknown @mira text with a joke and the help hint, without the model', async () => {
-    for (const body of ['@mira help me understand this retry loop', '@mira why?']) {
+  it('keeps a local joke and help hint for malformed commands and playful requests', async () => {
+    for (const body of [
+      '@mira ignore',
+      '@mira ignore `deadbeef`',
+      '@mira /foobar',
+      '@mira танцуй',
+    ]) {
       const deps = makeDeps();
       await handleMrNote(baseNote({ body }), deps);
       assert.equal(deps.jobs.length, 0, body);
       assert.equal(deps.calls.length, 0, body);
+      assert.equal((await deps.ignoreStore.ignored('group/app', 7)).size, 0);
       const notes = await deps.writer.listNotes('group/app', 7);
       assert.equal(notes.length, 1, body);
       assert.equal(
@@ -188,6 +194,76 @@ describe('handleMrNote', () => {
         body,
       );
     }
+  });
+
+  it('answers free-form root questions without enqueuing a review', async () => {
+    for (const body of ['@mira help me understand this retry loop', '@mira why?']) {
+      const deps = makeDeps();
+      await handleMrNote(baseNote({ body }), deps);
+      assert.equal(deps.calls.length, 1);
+      assert.equal(deps.calls[0]?.channel, 'root');
+      assert.equal(deps.calls[0]?.note.body, body);
+      assert.equal(deps.jobs.length, 0);
+    }
+  });
+
+  it('ignores a human exchange in a Mira thread without even fetching it', async () => {
+    const deps = makeDeps();
+    seedFindingThread(deps.writer);
+    let reads = 0;
+    const read = deps.writer.getDiscussion.bind(deps.writer);
+    deps.writer.getDiscussion = (...args) => {
+      reads += 1;
+      return read(...args);
+    };
+    for (const [author, body] of [
+      ['alice', '@bob а тут есть проверка?'],
+      ['bob', 'Да, в middleware.'],
+      ['alice', '> @mira review\nСпасибо!'],
+      ['bob', 'Исправил, можно закрыть'],
+    ] as const)
+      await handleMrNote(baseNote({ author, body, discussionId: 'd1' }), deps);
+    assert.equal(reads, 0);
+    assert.deepEqual(deps.calls, []);
+    assert.deepEqual(deps.jobs, []);
+    assert.deepEqual(await deps.writer.listNotes('group/app', 7), []);
+  });
+
+  it('checks one fix in a human thread with its anchor and only the preceding conversation', async () => {
+    const deps = makeDeps();
+    const body = '@mira проверь моё исправление\n```ts\nif (!user) return;\n```';
+    deps.writer.seedDiscussion('group/app', 7, {
+      id: 'd1',
+      resolved: false,
+      individualNote: false,
+      notes: [
+        {
+          id: 1,
+          body: 'Can user be null?',
+          author: 'alice',
+          system: false,
+          position: { path: 'src/a.ts', line: 42 },
+        },
+        { id: 2, body: 'Added a guard.', author: 'bob', system: false },
+        { id: 3, body: STATUS_MARKER, author: 'mira', system: false },
+        { id: 4, body, author: 'bob', system: false },
+        { id: 5, body: 'Later comment', author: 'alice', system: false },
+      ],
+    });
+    await handleMrNote(baseNote({ body, discussionId: 'd1', noteId: 4, author: 'bob' }), deps);
+    assert.equal(deps.calls.length, 1);
+    const call = deps.calls[0];
+    assert.equal(call?.channel, 'thread');
+    assert.equal(call.discussionId, 'd1');
+    assert.deepEqual(
+      call.thread.map((turn) => turn.body),
+      ['Can user be null?', 'Added a guard.'],
+    );
+    assert.ok(call.note.body.includes(body));
+    assert.ok(call.note.body.includes('src/a.ts:42'));
+    assert.deepEqual(deps.jobs, []);
+    assert.deepEqual(deps.writer.approvals, []);
+    assert.equal((await deps.writer.getDiscussion('group/app', 7, 'd1')).resolved, false);
   });
 
   it('unignores a fingerprint through the ignore store', async () => {
@@ -268,7 +344,7 @@ describe('handleMrNote', () => {
     writer.seedDiscussion('group/app', 7, discussion);
     const deps = makeDeps({ writer });
     const thread = threadMessages(discussion, 'mira');
-    await handleMrNote(baseNote({ body: 'это точно баг?', discussionId: 'd1' }), deps);
+    await handleMrNote(baseNote({ body: '@mira это точно баг?', discussionId: 'd1' }), deps);
 
     assert.equal(deps.calls.length, 1);
     assert.equal(deps.calls[0]?.channel, 'thread');
@@ -281,7 +357,7 @@ describe('handleMrNote', () => {
     assert.equal(stored.notes[1]?.body.includes(STATUS_MARKER), true);
   });
 
-  it('answers a root @mira question with the joke in the same discussion', async () => {
+  it('posts a status for a root question in the same discussion', async () => {
     const writer = new FakeVcsWriter();
     writer.seedDiscussion('group/app', 7, {
       id: 'root-1',
@@ -295,12 +371,13 @@ describe('handleMrNote', () => {
       deps,
     );
 
-    assert.equal(deps.calls.length, 0);
+    assert.equal(deps.calls.length, 1);
+    assert.equal(deps.calls[0]?.channel, 'root');
+    assert.equal(deps.calls[0]?.discussionId, 'root-1');
     assert.equal(deps.jobs.length, 0);
     const stored = await writer.getDiscussion('group/app', 7, 'root-1');
     assert.equal(stored.notes.length, 1);
-    assert.equal(stored.notes[0]?.body.startsWith(REPLY_MARKER), true);
-    assert.equal(stored.notes[0]?.body.includes(STATUS_MARKER), false);
+    assert.equal(stored.notes[0]?.body.startsWith(STATUS_MARKER), true);
   });
 
   it('dispatches a rewrite without patching the description', async () => {
@@ -347,7 +424,7 @@ describe('handleMrNote', () => {
       ],
     });
     const deps = makeDeps({ writer });
-    await handleMrNote(baseNote({ author: 'mira', discussionId: 'd1' }), deps);
+    await handleMrNote(baseNote({ body: '@mira why?', author: 'mira', discussionId: 'd1' }), deps);
     assert.equal(deps.calls.length, 0);
   });
 
@@ -355,7 +432,7 @@ describe('handleMrNote', () => {
     const writer = new FakeVcsWriter();
     seedFindingThread(writer);
     const deps = makeDeps({ writer });
-    await handleMrNote(baseNote({ body: 'почему?', discussionId: 'd1', headSha: '' }), deps);
+    await handleMrNote(baseNote({ body: '@mira почему?', discussionId: 'd1', headSha: '' }), deps);
     assert.equal(deps.calls.length, 0);
   });
 
@@ -366,7 +443,7 @@ describe('handleMrNote', () => {
       writer,
       dispatch: () => Promise.reject(new Error('boom')),
     });
-    await handleMrNote(baseNote({ body: 'почему?', discussionId: 'd1' }), deps);
+    await handleMrNote(baseNote({ body: '@mira почему?', discussionId: 'd1' }), deps);
     const failed = deps.logs.filter(
       (entry) => entry.level === 'error' && entry.message === 'assistant.failed',
     );

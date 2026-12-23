@@ -428,6 +428,7 @@ function buildSummaryBody(
     for (const note of result.degradations) lines.push(`- ${note}`);
   }
 
+  lines.push('', translator.text(locale, 'publisher', 'conversation.summary'));
   lines.push('', translator.text(locale, 'publisher', 'summary.commit', { sha }));
   return lines.join('\n');
 }
@@ -454,5 +455,6 @@ function buildFindingBody(
   if (finding.suggestion !== undefined)
     lines.push('', `${translator.text(locale, 'publisher', 'summary.how')} ${finding.suggestion}`);
 
+  lines.push('', translator.text(locale, 'publisher', `conversation.${finding.severity}`));
   return lines.join('\n');
 }

@@ -7,6 +7,7 @@ import { createAssistantDispatch } from './assistant-dispatch.ts';
 import { dispatchHarness } from './dispatch-harness.ts';
 import { createDispatcher } from './dispatcher.ts';
 import type { RecordedLog } from './recording-logger.ts';
+import { HEAD_SHA } from './sample-head-sha.ts';
 import { samplePolicy } from './sample-policy.ts';
 
 const thread = [{ role: 'mira' as const, body: 'Finding text' }];
@@ -62,6 +63,22 @@ void test('a thread reply is dispatched', async () => {
   const row = await harness.ledger.get('reply:group/app:42:note:8');
   assert.ok(row);
   assert.deepEqual(row.meta, { noteId: 8, discussionId: 'd1' });
+});
+
+void test('a fix check targets the current diff even when the note webhook is stale', async () => {
+  const { harness, send } = sender();
+  const stale = { ...note, headSha: 'f'.repeat(40), body: '@mira check my fix' };
+  assert.notEqual(stale.headSha, HEAD_SHA);
+  await send({
+    note: stale,
+    channel: 'thread',
+    thread,
+    discussionId: 'd1',
+    policy: samplePolicy(),
+  });
+  assert.equal(harness.bus.published.length, 1);
+  assert.equal(harness.bus.published[0]?.kind, 'reply');
+  assert.equal(harness.bus.published[0]?.target.headSha, HEAD_SHA);
 });
 
 void test('a root reply omits a missing author and discussion', async () => {

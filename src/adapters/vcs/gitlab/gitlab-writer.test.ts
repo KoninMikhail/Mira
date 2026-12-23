@@ -157,8 +157,22 @@ void test('listDiscussions paginates and derives resolved from resolvable notes'
       id: 'disc-a',
       individual_note: false,
       notes: [
-        { id: 10, body: 'thread', resolvable: true, resolved: true, system: false },
-        { id: 11, body: 'reply', resolvable: true, resolved: true, system: false },
+        {
+          id: 10,
+          body: 'thread',
+          resolvable: true,
+          resolved: true,
+          system: false,
+          position: { new_path: 'new.ts', new_line: 12, old_path: 'old.ts', old_line: 7 },
+        },
+        {
+          id: 11,
+          body: 'reply',
+          resolvable: true,
+          resolved: true,
+          system: false,
+          position: { new_path: 'new.ts', new_line: null, old_path: 'old.ts', old_line: 8 },
+        },
       ],
     },
   ];
@@ -197,6 +211,8 @@ void test('listDiscussions paginates and derives resolved from resolvable notes'
   assert.equal(discussions[0]?.id, 'disc-a');
   assert.equal(discussions[0]?.resolved, true);
   assert.equal(discussions[0]?.individualNote, false);
+  assert.deepEqual(discussions[0]?.notes[0]?.position, { path: 'new.ts', line: 12 });
+  assert.deepEqual(discussions[0]?.notes[1]?.position, { path: 'old.ts', line: 8 });
 
   assert.equal(discussions[1]?.id, 'disc-b');
   assert.equal(discussions[1]?.resolved, false);

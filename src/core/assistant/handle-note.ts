@@ -1,11 +1,12 @@
 /**
- * Note-hook dispatcher: whitelist ChatOps commands, otherwise send the note
- * to the worker. Live GitLab runs post a status note in the same thread first.
+ * Only explicitly addressed notes can dispatch a command or assistant reply.
+ * Live GitLab runs post a status note in the same thread first.
  */
 import { isPresent } from '../../shared/lib/guards/index.ts';
 import {
   classifyNote,
   composeChatStatus,
+  mentionsMira,
   replyBody,
   statusBody,
   type ChatOpsCommand,
@@ -74,6 +75,8 @@ const STATUS_ACTIVE_LIMIT = 20;
  * go to the worker.
  */
 export async function handleMrNote(note: IncomingMrNote, deps: HandleMrNoteDeps): Promise<void> {
+  if (!mentionsMira(note.body))
+    return;
   const discussion = await loadDiscussion(note, deps);
   const classifyInput: ClassifyNoteInput = {
     body: note.body,
@@ -429,14 +432,23 @@ async function dispatchAssistant(
     ? 'rewrite'
     : 'reply';
   const thread = discussion
-    ? threadMessages(discussion, deps.botUsername)
+    ? threadMessages(discussion, deps.botUsername, note.noteId)
     : [];
+  const position = discussion?.notes[0]?.position;
+  let question = note;
+  if (position && channel === 'thread') {
+    const anchor =
+      position.line === undefined
+        ? position.path
+        : `${position.path}:${String(position.line)}`;
+    question = { ...note, body: `${note.body}\n\nOriginal discussion location: ${anchor}` };
+  }
   const ackNoteId = await postStatus(note, discussion, deps, queuedText(note, deps, task));
 
   try {
     const discussionId = discussionIdOf(note, discussion);
     const outcome = await deps.assistantDispatch({
-      note,
+      note: question,
       channel,
       thread,
       discussionId,

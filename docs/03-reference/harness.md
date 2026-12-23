@@ -87,6 +87,14 @@ A file may come from the pack or from any pack it extends. Every pack must end u
 | `chat.user_message` | assistant | User message for this call |
 | `chat.thread` | assistant | `- **mira**` or `- **user (@<author>)**` blocks separated by a blank line. Empty thread: `(empty — first message in this conversation)`. Missing author: `unknown` |
 
+### Conversation
+
+For `root` and `thread`, answer only the addressed question. Treat earlier
+turns as context, not new requests. For a fix check, compare the specific
+issue with the code at `mr.sha`, cite the short SHA and relevant code, or ask
+for missing context. The original discussion line may have moved. A reply is
+not a review, approval or thread resolution.
+
 ### MR description and review
 
 The built-in `rewrite-description` prompt edits the existing description against

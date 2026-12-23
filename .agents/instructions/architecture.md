@@ -76,9 +76,10 @@ A note hook goes to `classifyNote` (`core/chatops`):
 - `@mira ignore` / `unignore` mute or unmute a finding; `help`, `status`, and a bare `@mira` answer from
   a deterministic reply with no model call;
 - rewrite-description becomes a `describe` command;
-- `@mira` with text that is no command (root or Mira thread) gets a fixed joke line from `locales/<lng>/chatops.json`
-  (`unknown`) plus a `@mira help` hint, with no model call;
-- a reply without `@mira` in a Mira thread becomes a `reply` command. It is not a `ReviewJob`.
+- malformed mute controls and unsupported slash commands get a local joke and help hint;
+- a visible `@mira` question becomes a `reply` command (`root` or `thread`), not a `ReviewJob`.
+  Thread context includes earlier turns and the original diff anchor when available.
+  Every turn requires a new mention; quoted examples, code and untagged replies do not trigger Mira.
 
 On a live publish, core first posts a status note in the same thread
 (`<!-- mira:status -->`) and later edits that note into the answer

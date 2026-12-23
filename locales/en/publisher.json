@@ -59,6 +59,12 @@
     "major_other": "{{count}} important",
     "minor": "{{count}} minor"
   },
+  "conversation": {
+    "summary": "💬 **Want to discuss the review?** Ask here or on a line of code: `@mira why is this risky?` or `@mira show me a fix`.\n\nAfter a push, reply to a specific finding with `@mira check my fix`. I stay out of conversations unless you tag me with `@mira`.",
+    "critical": "_To clarify the risk, reply here: `@mira how can I reproduce this?`_",
+    "major": "_💬 Want an example? Ask here: `@mira how can I fix this?`_",
+    "minor": "_💬 See it differently? Reply with `@mira` and your reasoning. Let’s check the code together._"
+  },
   "summary": {
     "heading": "## Review",
     "verdict": "**Verdict: {{label}}**",
