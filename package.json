@@ -1,6 +1,6 @@
 {
   "name": "mira-review-bot",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Mira — AI code review bot for GitLab",
   "keywords": [
