@@ -9,6 +9,7 @@ import { defaultProjectPolicy } from '../policy/index.ts';
 import { FakeVcsCiReader } from '../ports/fakes/index.ts';
 import type { CiClaim, CiWatch, CiWatchStore } from '../ports/index.ts';
 import { checkCiWatch } from './check-ci-watch.ts';
+import { createQueuedReview } from './create-queued-review.ts';
 
 const job = { projectId: 'group/app', mrIid: 42, headSha: 'a'.repeat(40) };
 const reviewed = { ...job, timedOut: false, reviewedAt: '2026-12-24', verdict: 'ok' as const };
@@ -27,13 +28,18 @@ function setup(push = false) {
   const calls: string[] = [];
   const scheduled: CiWatch[] = [];
   const watches: CiWatchStore = {
+    async forMr() {
+      return scheduled;
+    },
     async schedule(watch) {
       scheduled.push(watch);
     },
     async cancelWait() {
       calls.push('cancel');
     },
-    async wake() {},
+    async wake() {
+      calls.push('wake');
+    },
     async claim() {
       throw new Error('test supplies the claim directly');
     },
@@ -58,6 +64,12 @@ function setup(push = false) {
     }),
     pickPresenceSummary: (kind) => kind,
     publisher: {
+      async waitForConflict(origin) {
+        calls.push(`conflict:${origin.headSha}`);
+      },
+      async clearConflict(origin) {
+        calls.push(`clear:${origin.headSha}`);
+      },
       async publish(input) {
         calls.push(input.result.summary);
       },
@@ -77,6 +89,158 @@ function setup(push = false) {
   };
   return { deps, ciReader, calls, scheduled, harness };
 }
+
+void test('resolution follows the new head with push disabled, then waits for required CI', async () => {
+  const { deps, ciReader, calls, scheduled, harness } = setup();
+  const run = createQueuedReview(deps);
+  ciReader.snapshot.hasConflicts = true;
+  ciReader.snapshot.ciUnavailable = true;
+  await run({ ...job, trigger: 'open', enqueuedAt: deps.clock.now().toISOString() });
+  const initial = scheduled[0];
+  assert.ok(initial && initial.kind === 'wait');
+  assert.equal(initial.job.conflictSha, job.headSha);
+  assert.deepEqual(calls, [`conflict:${job.headSha}`]);
+  harness.clock.advance(60 * 60_000);
+  const resume = async () => {
+    const watch = scheduled.at(-1);
+    assert.ok(watch);
+    await checkCiWatch(deps, { watch, lease: 'resume' });
+  };
+  ciReader.snapshot = {
+    ...open,
+    headSha: 'resolved',
+    mergeStatus: 'checking',
+    pipelineStatus: 'running',
+  };
+  await resume();
+  assert.equal(scheduled.at(-1)?.job.headSha, 'resolved');
+  await resume();
+  ciReader.snapshot.mergeStatus = 'mergeable';
+  delete ciReader.snapshot.headSha;
+  await resume();
+  ciReader.snapshot.headSha = 'resolved';
+  ciReader.fail = new Error('transient');
+  await resume();
+  assert.equal(
+    calls.some((item) => item.startsWith('clear:')),
+    false,
+  );
+  assert.equal(calls.includes('dispatch'), false);
+  ciReader.fail = undefined;
+  ciReader.snapshot.mergeStatus = 'ci_still_running';
+  await resume();
+  assert.deepEqual(calls.slice(-3), [
+    `clear:${job.headSha}`,
+    'wait',
+    `again:${String(CI_RETRY_MS)}`,
+  ]);
+  const pending = scheduled.at(-1);
+  assert.ok(pending && pending.kind === 'wait');
+  assert.equal(pending.job.enqueuedAt, harness.clock.now().toISOString());
+  assert.equal(pending.job.conflictSha, undefined);
+  ciReader.snapshot.pipelineStatus = 'success';
+  ciReader.snapshot.mergeStatus = 'mergeable';
+  await resume();
+  assert.deepEqual(calls.slice(-3), ['green', 'dispatch', 'done']);
+  assert.equal(calls.filter((call) => call === 'dispatch').length, 1);
+});
+
+void test('a push wakes an existing conflict wait, but an explicit review takes over', async () => {
+  const { deps, ciReader, calls, harness } = setup(true);
+  harness.translator.setText('ru', 'publisher', 'readiness.start', 'starting');
+  const run = createQueuedReview(deps);
+  const target = { ...job, enqueuedAt: deps.clock.now().toISOString() };
+  ciReader.snapshot.mergeStatus = 'conflict';
+  await run({ ...target, trigger: 'open' });
+  ciReader.snapshot.headSha = 'another';
+  await run({ ...target, trigger: 'push', headSha: 'another' });
+  await run({ ...target, trigger: 'chatops' });
+  assert.deepEqual(calls, [`conflict:${job.headSha}`, 'wake']);
+  await run({ ...target, trigger: 'chatops', headSha: 'another' });
+  assert.deepEqual(calls, [
+    `conflict:${job.headSha}`,
+    'wake',
+    'cancel',
+    `clear:${job.headSha}`,
+    'starting',
+    'dispatch',
+  ]);
+});
+
+void test('a long conflict on the same head does not consume the CI wait budget', async () => {
+  const { deps, ciReader, calls, scheduled, harness } = setup();
+  const enqueuedAt = deps.clock.now().toISOString();
+  harness.clock.advance(60 * 60_000);
+  ciReader.snapshot.pipelineStatus = 'running';
+  await checkCiWatch(deps, {
+    lease: 'lease',
+    watch: {
+      kind: 'wait',
+      job: { ...job, trigger: 'open', conflictSha: job.headSha, enqueuedAt },
+    },
+  });
+  assert.deepEqual(calls, [`clear:${job.headSha}`, 'wait', `again:${String(CI_RETRY_MS)}`]);
+  assert.deepEqual(scheduled, [
+    {
+      kind: 'wait',
+      job: { ...job, trigger: 'open', enqueuedAt: deps.clock.now().toISOString() },
+    },
+  ]);
+});
+
+void test('same-head conflict resolution resumes even if deleting a temporary note fails', async () => {
+  const { deps, ciReader, calls } = setup();
+  deps.publisher.clearConflict = async () => {
+    throw new Error('GitLab 403');
+  };
+  ciReader.snapshot.pipelineStatus = 'success';
+  await checkCiWatch(deps, {
+    lease: 'lease',
+    watch: {
+      kind: 'wait',
+      job: {
+        ...job,
+        trigger: 'open',
+        conflictSha: job.headSha,
+        enqueuedAt: deps.clock.now().toISOString(),
+      },
+    },
+  });
+  assert.deepEqual(calls, ['green', 'dispatch', 'done']);
+});
+
+void test('completed reviews stay on the status-only path even if a conflict appears', async () => {
+  const { deps, ciReader, calls, scheduled } = setup();
+  scheduled.push(review.watch);
+  ciReader.snapshot.mergeStatus = 'conflict';
+  await createQueuedReview(deps)({
+    ...job,
+    trigger: 'open',
+    enqueuedAt: deps.clock.now().toISOString(),
+  });
+  assert.deepEqual(calls, ['wake']);
+  await checkCiWatch(deps, review);
+  assert.ok(!calls.includes('dispatch'));
+  assert.ok(!calls.includes(`conflict:${job.headSha}`));
+});
+
+void test('a closed conflict wait retires without cleanup or dispatch', async () => {
+  const { deps, ciReader, calls } = setup();
+  ciReader.snapshot.state = 'merged';
+  await checkCiWatch(deps, {
+    lease: 'lease',
+    watch: {
+      kind: 'wait',
+      job: {
+        ...job,
+        trigger: 'open',
+        conflictSha: job.headSha,
+        enqueuedAt: deps.clock.now().toISOString(),
+      },
+    },
+  });
+  assert.deepEqual(calls, ['done']);
+});
 
 void test('a restored wait keeps its initial deadline and resumes on fresh required results', async () => {
   const { deps, ciReader, calls, scheduled } = setup();

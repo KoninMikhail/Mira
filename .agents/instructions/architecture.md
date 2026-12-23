@@ -49,7 +49,8 @@ sweeper handle retries and deadlines.
 
 1. `createReviewPipeline` (`core/orchestrator/pipeline.ts`):
    1. `resolvePolicy`.
-   2. `classifyPresence`: wait for required CI and post an ack. `@mira review` and manual runs skip the wait but read CI.
+   2. `classifyPresence`: defer automatic review on confirmed conflicts, then wait for required CI on the latest head.
+      Resolution removes only temporary bot notes without replies. `@mira review` and manual runs skip both waits but read CI.
       Postgres `mr_ci_watch` persists waits. Pipeline/MR hooks wake them; the orchestrator also polls.
    3. Build `ReviewKey`: head SHA + `promptVersion` `review.v5`. The CI outcome is folded in as
       `+ci.green|red|none|timeout`.

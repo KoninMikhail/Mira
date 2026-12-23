@@ -82,6 +82,45 @@ export class GitLabPublisher implements Publisher {
       .sort((a, b) => a.id - b.id);
   }
 
+  async waitForConflict(job: JobKey): Promise<void> {
+    const marker = conflictMarker(job);
+    const notes = await this.#notes(job);
+    if (notes.some((note) => note.body.startsWith(marker)))
+      return;
+    const locale = this.#localeFor?.(job.projectId) ?? 'ru';
+    const message = this.#translator.text(locale, 'publisher', 'readiness.waitConflict');
+    await this.#writer.createNote(job.projectId, job.mrIid, `${marker}\n\n${message}`);
+  }
+
+  async clearConflict(job: JobKey): Promise<void> {
+    if (!this.#botUsername)
+      return;
+    const marker = conflictMarker(job);
+    const wait = `${SUMMARY_MARKER}\n${ackMarker(job.headSha, 'wait')}\n`;
+    const discussions = await this.#writer.listDiscussions(job.projectId, job.mrIid);
+    for (const discussion of discussions) {
+      if (!discussion.individualNote || discussion.notes.length !== 1)
+        continue;
+      const note = discussion.notes[0];
+      if (!note || note.system)
+        continue;
+      if (note.author !== this.#botUsername)
+        continue;
+      const temporary = note.body.startsWith(`${marker}\n`) || note.body.startsWith(wait);
+      if (!temporary)
+        continue;
+      try {
+        await this.#writer.deleteNote(job.projectId, job.mrIid, note.id);
+      } catch {
+        this.#logger?.warn('gitlab.conflict_note.delete_failed', {
+          project_id: job.projectId,
+          mr_iid: job.mrIid,
+          note_id: note.id,
+        });
+      }
+    }
+  }
+
   async #replaceStatus(
     job: ReviewedHead,
     text: string,
@@ -147,14 +186,7 @@ export class GitLabPublisher implements Publisher {
     );
     const activeFingerprints = new Set(activeFindings.map((f) => findingFingerprint(f)));
 
-    const summaryUpdated = await this.#publishSummary(
-      job,
-      result,
-      activeFindings,
-      input.freshSummary === true,
-      locale,
-      input.readiness,
-    );
+    const summaryUpdated = await this.#publishSummary(input, activeFindings, locale);
 
     const isProgress = isPresenceAck(result) || isUnavailableReview(result);
     if (isProgress)
@@ -259,21 +291,22 @@ export class GitLabPublisher implements Publisher {
   }
 
   async #publishSummary(
-    job: JobKey,
-    result: ReviewResult,
+    input: PublishInput,
     activeFindings: readonly Finding[],
-    freshSummary: boolean,
     locale: ReviewLocale,
-    status?: Readiness,
   ): Promise<boolean> {
+    const { job, result, freshSummary, readiness: status } = input;
     const { projectId, mrIid } = job;
     let body = buildSummaryBody(job, result, activeFindings, locale, this.#translator, status);
     const notes = await this.#notes(job);
     const summaries = notes.filter((note) => note.body.includes(SUMMARY_MARKER));
     const inProgress = lastNoteWithAck(summaries, job.headSha);
-    const existing = inProgress ?? (freshSummary
+    const previous = inProgress ?? (freshSummary
       ? undefined
       : summaries.at(-1));
+    const existing = input.afterConflict
+      ? undefined
+      : previous;
 
     // Retries while waiting on CI must not rotate the joke for this SHA.
     const ackKind = presenceKindOf(result);
@@ -298,6 +331,10 @@ export class GitLabPublisher implements Publisher {
     await this.#writer.createNote(projectId, mrIid, body);
     return false;
   }
+}
+
+function conflictMarker(job: JobKey): string {
+  return `<!-- mira:conflict-wait:${job.headSha} -->`;
 }
 
 function readinessMarker(job: JobKey): string {

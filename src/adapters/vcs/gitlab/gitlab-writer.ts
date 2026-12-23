@@ -63,6 +63,10 @@ export class GitLabWriter implements VcsWriter {
     return toMrNote(note);
   }
 
+  async deleteNote(projectId: string, mrIid: number, noteId: number): Promise<void> {
+    await this.#client.delete(`${this.#mrNotesPath(projectId, mrIid)}/${String(noteId)}`);
+  }
+
   async listDiscussions(projectId: string, mrIid: number): Promise<MrDiscussion[]> {
     const path = this.#mrDiscussionsPath(projectId, mrIid);
     const items = await this.#client.getAll<GitLabDiscussionJson>(path);

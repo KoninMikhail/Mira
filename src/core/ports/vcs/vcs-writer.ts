@@ -14,6 +14,8 @@ export interface VcsWriter {
   createNote(projectId: string, mrIid: number, body: string): Promise<MrNote>;
   /** Edit an existing note (e.g. refresh the single summary comment). */
   updateNote(projectId: string, mrIid: number, noteId: number, body: string): Promise<MrNote>;
+  /** Delete a verified, standalone temporary bot note. */
+  deleteNote(projectId: string, mrIid: number, noteId: number): Promise<void>;
   /** List all discussions on the MR. */
   listDiscussions(projectId: string, mrIid: number): Promise<MrDiscussion[]>;
   /** Fetch one discussion by id (for Note-hook thread replies). */

@@ -112,6 +112,15 @@ void test('updateNote PUTs to the right URL and body', async () => {
   assert.deepEqual(JSON.parse(calls[0]?.body ?? ''), { body: 'Updated text' });
 });
 
+void test('deleteNote deletes a single MR note and accepts 204', async () => {
+  const { fetch, calls } = makeRecorder(() => new Response(null, { status: 204 }));
+  const writer = GitLabWriter.fromConfig({ baseUrl: BASE, token: TOKEN }, { fetch });
+  await writer.deleteNote('group/app', 7, 55);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]?.method, 'DELETE');
+  assert.equal(calls[0]?.url, `${BASE}/api/v4/projects/group%2Fapp/merge_requests/7/notes/55`);
+});
+
 void test('listNotes paginates and maps notes', async () => {
   const page1 = [{ id: 1, body: 'first', system: false }];
   const page2 = [{ id: 2, body: 'second', author: { username: 'dev' }, system: true }];

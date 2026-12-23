@@ -7,6 +7,8 @@ export interface PublishInput {
   job: JobKey;
   result: ReviewResult;
   readiness?: Readiness | undefined;
+  /** Start a new note rather than reusing a protected pre-conflict wait thread. */
+  afterConflict?: boolean;
   /**
    * Explicit `@mira review` / CLI. Do not edit an old completed summary —
    * post a new note (so the reply lands at the bottom of the MR). An

@@ -63,6 +63,66 @@ function sampleResult(over: Partial<ReviewResult> = {}): ReviewResult {
   };
 }
 
+void test('conflict cleanup deletes only standalone bot waits for the original SHA', async () => {
+  const writer = new FakeVcsWriter();
+  const publisher = new GitLabPublisher({ writer, botUsername: 'mira' });
+  const notes = () => writer.listNotes(job.projectId, job.mrIid);
+  await publisher.waitForConflict(job);
+  const notice = (await notes())[0];
+  assert.ok(notice);
+  notice.author = 'mira';
+  assert.match(notice.body, /@mira review/);
+  await publisher.waitForConflict(job);
+  assert.equal((await notes()).length, 1);
+  const wait = `${SUMMARY_MARKER}\n<!-- mira:ack:${job.headSha}:wait -->\n\nwaiting`;
+  const bodies = [
+    notice.body,
+    wait,
+    notice.body,
+    wait,
+    notice.body,
+    notice.body,
+    `${SUMMARY_MARKER}\n\ncompleted`,
+    wait.replace('wait', 'green'),
+    wait.replace(job.headSha, 'another'),
+  ];
+  for (const [index, body] of bodies.entries()) {
+    const id = index + 1;
+    const note = { id, body, author: id === 3
+      ? 'alice'
+      : 'mira', system: id === 5 };
+    if (id !== notice.id)
+      writer.seedNote(job.projectId, job.mrIid, note);
+    const reply = { id: 10, body: 'please keep the thread', author: 'alice', system: false };
+    writer.seedDiscussion(job.projectId, job.mrIid, {
+      id: String(id),
+      notes: id === 4
+        ? [note, reply]
+        : [note],
+      resolved: false,
+      individualNote: id !== 6,
+    });
+  }
+  await new GitLabPublisher({ writer }).clearConflict(job);
+  assert.equal((await notes()).length, 9);
+  await publisher.clearConflict(job);
+  await publisher.clearConflict(job);
+  assert.deepEqual(
+    (await notes()).map((note) => note.id),
+    [3, 4, 5, 6, 7, 8, 9],
+  );
+  await publisher.publish({
+    job,
+    result: presenceAckResult('starting', 'green'),
+    afterConflict: true,
+  });
+  assert.equal((await notes()).find((note) => note.id === 4)?.body, wait);
+  assert.equal(
+    (await notes()).find((note) => note.id === 7)?.body,
+    `${SUMMARY_MARKER}\n\ncompleted`,
+  );
+});
+
 void test('CI progress edits the same wait, preserves copy and never resolves findings', async () => {
   const writer = new FakeVcsWriter();
   const publisher = new GitLabPublisher({ writer });

@@ -2,6 +2,7 @@
   "readiness": {
     "ok": "no code issues found",
     "start": "Starting the code review. See the pipeline status below.",
+    "waitConflict": "🦊 I see conflicts with the target branch. I’ll wait until you resolve them, then check CI and start the review automatically. For a review now, write `@mira review`.",
     "remind": "👀 New commits landed after my review. Some comments may be outdated. For another look, write `@mira review`.",
     "outdated": "The code changed after review. This result is for an earlier commit.",
     "progress": "Required checks passed: {{passed}} of {{total}}.",

@@ -74,6 +74,20 @@ export class FakeVcsWriter implements VcsWriter {
     return Promise.resolve(note);
   }
 
+  async deleteNote(projectId: string, mrIid: number, noteId: number): Promise<void> {
+    const key = this.mrKey(projectId, mrIid);
+    const notes = this.notes.get(key) ?? [];
+    this.notes.set(
+      key,
+      notes.filter((note) => note.id !== noteId),
+    );
+    const discussions = this.discussions.get(key) ?? [];
+    this.discussions.set(
+      key,
+      discussions.filter((item) => item.notes[0]?.id !== noteId),
+    );
+  }
+
   listDiscussions(projectId: string, mrIid: number): Promise<MrDiscussion[]> {
     return Promise.resolve([...(this.discussions.get(this.mrKey(projectId, mrIid)) ?? [])]);
   }

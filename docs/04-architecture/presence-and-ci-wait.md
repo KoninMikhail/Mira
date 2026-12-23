@@ -23,6 +23,23 @@ every two seconds when idle. A two-minute claim lease recovers after a crash;
 an event during a claim schedules another read. Fallback checks run every 30 seconds
 while waiting. See [ADR 004](adr/004-durable-ci-watches.md).
 
+### Conflicts before dispatch
+
+A confirmed conflict (`has_conflicts` or `detailed_merge_status: conflict`)
+defers automatic review before CI classification can trigger dispatch. The wait
+keeps `conflictSha` in its job JSON, even when a push changes the head. GitLab
+errors and pending merge checks do not count as resolution. After resolution
+Mira starts a fresh CI wait budget for the current head, even with push reviews
+disabled. An explicit `@mira review` takes over without waiting for resolution.
+Closed and merged MRs retire the wait. A completed review stays on the separate
+status-only path and does not restart when the conflict disappears.
+
+Mira posts a separate marked conflict notice. On resumption it only deletes
+standalone, single-note discussions authored by the known bot with an exact
+conflict or CI wait marker for the original SHA. The new status starts a fresh
+note, preserving replies and completed reviews. Cleanup is best effort; an
+unavailable delete endpoint does not prevent review.
+
 ## What “required CI” means
 
 Use the MR's `head_pipeline`, including a current merged-result ref with a

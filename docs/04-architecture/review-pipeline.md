@@ -18,7 +18,10 @@ loop is `runWorker` in `src/core/orchestrator/worker.ts`; it does not run the mo
 ```mermaid
 flowchart TD
     S[ReviewJob from the queue] --> POL[Policy + review.v5]
-    POL --> CI{required CI?}
+    POL --> CONFLICT{Auto-review with confirmed conflict?}
+    CONFLICT -->|yes| HOLD[Post conflict notice and persist wait]
+    HOLD -->|resolved| CI
+    CONFLICT -->|no| CI{required CI?}
     CI -->|running| ACKW[WAIT ack, no seen]
     ACKW --> RQ[resume from Postgres on webhook or deadline]
     CI -->|green / red / none / timeout| KEY["ReviewKey + ci.kind"]

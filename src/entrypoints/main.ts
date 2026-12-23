@@ -52,7 +52,6 @@ import {
  */
 import type { Finding } from '../contracts/worker/index.ts';
 import { handleMrNote } from '../core/assistant/index.ts';
-import { CI_RETRY_MS, isExplicitReview } from '../core/ci/index.ts';
 import {
   createAssistantDispatch,
   createReviewDispatch,
@@ -64,7 +63,7 @@ import type { PolicyHarnessEditor } from '../core/operator/editor.ts';
 import { LivePolicySource } from '../core/operator/editor.ts';
 import {
   createResultHandler,
-  createReviewPipeline,
+  createQueuedReview,
   runCommandSweeper,
   runResultConsumer,
   runWorker,
@@ -293,23 +292,18 @@ async function main(): Promise<void> {
       watches,
       writer,
       publishReplies,
-      onWaiting: (job: ReviewJob) => watches.schedule({ kind: 'wait', job }, CI_RETRY_MS),
       dispatch: createReviewDispatch({ dispatcher: bridge.dispatcher }),
       hooks: {
         onReviewStart: () => metrics.counter(METRIC_NAMES.reviewsTotal).inc(),
       },
     };
-    const handle = createReviewPipeline(pipelineDeps);
+    const handle = createQueuedReview(pipelineDeps);
     tasks.push(runCiWatches(pipelineDeps, controller.signal));
 
     tasks.push(
       runWorker({
         queue,
-        handler: async (job) => {
-          if (isExplicitReview(job.trigger))
-            await watches.cancelWait(job);
-          await handle(job);
-        },
+        handler: handle,
         concurrency: concurrency(),
         signal: controller.signal,
         logger: { error: (msg) => logger.error('worker.error', { error: msg }) },

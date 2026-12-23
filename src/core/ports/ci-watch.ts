@@ -17,6 +17,7 @@ export interface CiClaim {
 }
 
 export interface CiWatchStore {
+  forMr(job: JobKey): Promise<CiWatch[]>;
   schedule(watch: CiWatch, delayMs: number): Promise<void>;
   cancelWait(job: JobKey): Promise<void>;
   wake(projectId: string, mrIid: number | undefined, sha: string): Promise<void>;

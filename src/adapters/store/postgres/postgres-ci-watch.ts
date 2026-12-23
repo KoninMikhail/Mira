@@ -15,6 +15,14 @@ export class PostgresCiWatch implements CiWatchStore {
     this.#pool = pool;
   }
 
+  async forMr(job: JobKey): Promise<CiWatch[]> {
+    const result = await this.#pool.query<{ watch: CiWatch }>(
+      'SELECT watch FROM mr_ci_watch WHERE project_id=$1 AND mr_iid=$2',
+      [job.projectId, job.mrIid],
+    );
+    return result.rows.map((row) => row.watch);
+  }
+
   async schedule(watch: CiWatch, delayMs: number): Promise<void> {
     const { projectId, mrIid, headSha } = watch.job;
     await this.#pool.query(

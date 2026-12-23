@@ -57,6 +57,7 @@ Client: `GitLabClient` (`src/adapters/vcs/gitlab/client.ts`).
 | List notes | GET | `projects/{id}/merge_requests/{iid}/notes` |
 | Create note | POST | `projects/{id}/merge_requests/{iid}/notes` — `{ body }` |
 | Update note | PUT | `projects/{id}/merge_requests/{iid}/notes/{noteId}` — `{ body }` |
+| Delete a temporary bot wait note without replies | DELETE | `projects/{id}/merge_requests/{iid}/notes/{noteId}` — [conflict cleanup](../04-architecture/presence-and-ci-wait.md#conflicts-before-dispatch) |
 | List discussions | GET | `projects/{id}/merge_requests/{iid}/discussions` |
 | Get discussion | GET | `projects/{id}/merge_requests/{iid}/discussions/{discussionId}` — assistant: thread context |
 | Add discussion note | POST | `projects/{id}/merge_requests/{iid}/discussions/{discussionId}/notes` — `{ body }` — assistant reply |

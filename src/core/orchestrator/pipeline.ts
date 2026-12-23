@@ -73,14 +73,12 @@ export interface ReviewPipelineDeps {
   promptVersion: string;
   partitionVersion: string;
   hooks?: PipelineHooks;
-  /** When set, auto-triggers wait on required CI before dispatch. */
+  /** When set, auto-triggers wait on conflicts and required CI before dispatch. */
   ciReader?: VcsCiReader;
+  onExplicitReady?: () => Promise<void>;
   /** Max wait for GitLab diff refs, from job.enqueuedAt. Default {@link DIFF_REFS_WAIT_MS}. */
   diffRefsWaitMs?: number;
-  /**
-   * Called when the job yields because required CI is still running. The
-   * composition root re-enqueues after a delay. Must not mark {@link StateStore.seen}.
-   */
+  /** Persist deferred conflicts, CI or diff refs without marking {@link StateStore.seen}. */
   onWaiting?: (job: ReviewJob) => void | Promise<void>;
   /**
    * Called when this SHA's CI may still change without a new commit (red or
@@ -102,7 +100,8 @@ export interface ReviewPipelineDeps {
  * command bus leaves the ledger row for the sweeper. Dispatcher errors propagate.
  */
 export function createReviewPipeline(deps: ReviewPipelineDeps): (job: ReviewJob) => Promise<void> {
-  return async function handle(job: ReviewJob): Promise<void> {
+  return async function handle(input: ReviewJob): Promise<void> {
+    const job = { ...input };
     const policy = deps.resolvePolicy(job.projectId);
 
     const logFields = {
@@ -114,7 +113,7 @@ export function createReviewPipeline(deps: ReviewPipelineDeps): (job: ReviewJob)
     const presence = await classifyPresence(deps, job, logFields);
     if (presence.stale) {
       // A fixup before the first review must not strand the WAIT comment.
-      const follow = !policy.reviewOn.push && !isExplicitReview(job.trigger);
+      const follow = (job.conflictSha || !policy.reviewOn.push) && !isExplicitReview(job.trigger);
       if (follow && presence.newHead)
         await deps.onWaiting?.({
           ...job,
@@ -125,16 +124,27 @@ export function createReviewPipeline(deps: ReviewPipelineDeps): (job: ReviewJob)
       return;
     }
 
+    if (isExplicitReview(job.trigger))
+      await deps.onExplicitReady?.();
+    else if (await deferConflict(deps, job, presence, logFields))
+      return;
+
+    if (job.conflictSha) {
+      const origin = { ...job, headSha: job.conflictSha };
+      try {
+        await deps.publisher.clearConflict?.(origin);
+      } catch {
+        deps.logger.warn('review.conflict.cleanup_failed', logFields);
+      }
+      delete job.conflictSha;
+      if (!isExplicitReview(job.trigger))
+        job.enqueuedAt = deps.clock.now().toISOString();
+      presence.afterConflict = true;
+    }
+
     if (presence.kind === 'wait') {
       await deps.onWaiting?.(job);
-      await publishPresenceAck(
-        deps,
-        job,
-        presence.kind,
-        presence.description,
-        logFields,
-        presence.status,
-      );
+      await publishPresenceAck(deps, job, presence.kind, presence, logFields);
 
       deps.logger.info('review.ci.wait', logFields);
 
@@ -168,16 +178,11 @@ export function createReviewPipeline(deps: ReviewPipelineDeps): (job: ReviewJob)
         trigger: job.trigger,
       });
 
-      await publishPresenceAck(deps, job, 'rereview', presence.description, logFields);
+      await publishPresenceAck(deps, job, 'rereview', presence, logFields);
     } else if (presence.kind)
-      await publishPresenceAck(
-        deps,
-        job,
-        presence.kind,
-        presence.description,
-        logFields,
-        presence.status,
-      );
+      await publishPresenceAck(deps, job, presence.kind, presence, logFields);
+    else if (presence.afterConflict)
+      await publishPresenceAck(deps, job, 'rereview', presence, logFields);
 
     const ci = await loadCiEvidence(deps, job, presence);
     const outcome = await deps.dispatch({ job, policy, reviewKey, ci });
@@ -241,12 +246,34 @@ type LogFields = { project_id: string; mr_iid: number; head_sha: string };
 
 interface PresenceClassify {
   kind: PresenceKind | undefined;
+  afterConflict?: boolean;
+  draft?: boolean;
   evidence?: PresenceKind;
   status?: Readiness;
   stale?: boolean;
   newHead?: string;
   description: string;
   jobs: readonly CiJob[];
+}
+
+async function deferConflict(
+  deps: ReviewPipelineDeps,
+  job: ReviewJob,
+  presence: PresenceClassify,
+  fields: LogFields,
+): Promise<boolean> {
+  const merge = presence.status?.merge;
+  // A failed read or asynchronous GitLab check is not proof of resolution.
+  const uncertain = !merge || merge === 'checking' || presence.draft;
+  const recheck = job.conflictSha && uncertain;
+  if (merge !== 'conflict' && !recheck)
+    return false;
+  const conflictSha = job.conflictSha ?? job.headSha;
+  await deps.onWaiting?.({ ...job, conflictSha });
+  if (merge === 'conflict')
+    await deps.publisher.waitForConflict?.({ ...job, headSha: conflictSha });
+  deps.logger.info('review.conflict.wait', fields);
+  return true;
 }
 
 async function classifyPresence(
@@ -261,19 +288,27 @@ async function classifyPresence(
     const snapshot = await deps.ciReader.getPresenceSnapshot(job.projectId, job.mrIid, job.headSha);
     if (snapshot.state && snapshot.state !== 'opened')
       return { kind: undefined, description: '', jobs: [], stale: true };
+    if (job.conflictSha && (!snapshot.state || !snapshot.headSha))
+      return { kind: undefined, description: '', jobs: [] };
     if (snapshot.headSha && snapshot.headSha !== job.headSha)
       return {
         kind: undefined,
         description: '',
         jobs: [],
         stale: true,
-        ...(!snapshot.draft && { newHead: snapshot.headSha }),
+        ...((!snapshot.draft || job.conflictSha) && { newHead: snapshot.headSha }),
       };
     if (snapshot.ciUnavailable)
-      return { kind: undefined, description: snapshot.description, jobs: [] };
+      return {
+        kind: undefined,
+        description: snapshot.description,
+        jobs: [],
+        status: readiness(snapshot),
+        draft: snapshot.draft === true,
+      };
     const nowMs = deps.clock.now().getTime();
     const parsed = Date.parse(job.enqueuedAt);
-    const enqueuedAtMs = Number.isFinite(parsed)
+    const enqueuedAtMs = Number.isFinite(parsed) && !job.conflictSha
       ? parsed
       : nowMs;
     const kind = resolvePresenceKind({
@@ -290,6 +325,7 @@ async function classifyPresence(
         ? undefined
         : kind,
       evidence: kind,
+      draft: snapshot.draft === true,
       status,
       description: snapshot.description,
       jobs: snapshot.jobs,
@@ -305,13 +341,14 @@ async function publishPresenceAck(
   deps: ReviewPipelineDeps,
   job: ReviewJob,
   kind: PresenceAckKind,
-  description: string,
+  presence: PresenceClassify,
   logFields: LogFields,
-  status?: Readiness,
 ): Promise<void> {
+  const { description, status } = presence;
   const locale = deps.resolvePolicy(job.projectId).locale;
   let summary: string;
-  if (status?.ci === 'blocked' || status?.ci === 'canceled')
+  const specialStart = presence.afterConflict && !presence.kind;
+  if (specialStart || status?.ci === 'blocked' || status?.ci === 'canceled')
     summary = deps.translator.text(locale, 'publisher', 'readiness.start');
   else if (deps.pickPresenceSummary)
     summary = deps.pickPresenceSummary(kind, description);
@@ -320,6 +357,7 @@ async function publishPresenceAck(
   await deps.publisher.publish({
     job,
     result: presenceAckResult(summary, kind),
+    ...(presence.afterConflict && { afterConflict: true }),
     readiness: status,
     freshSummary: isExplicitReview(job.trigger),
   });
