@@ -13,7 +13,7 @@ and [../03-reference/](../03-reference/README.md).
   do **not** start an automatic review — this reduces noise and cost.
 - **FR-1.2.** Support a manual review restart via a command in an MR comment
   (`@mira review`) — it always reviews the current commit, even if auto-review on push
-  is off.
+  is off, including after the MR is closed or merged.
 - **FR-1.3.** Make the set of auto-triggers **configurable** per project
   (`review_on`): default `[open, ready, manual]`; optionally add `push`
   (review every new commit, with debounce) for critical repositories, or reduce

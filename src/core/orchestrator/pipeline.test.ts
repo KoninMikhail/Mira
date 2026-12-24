@@ -294,7 +294,7 @@ void test('pipeline: rapid pushes defer ChatOps without resetting the dispatch d
   assert.deepEqual(calls, []);
 });
 
-void test('pipeline: a closed or merged MR never retargets @mira review', async () => {
+void test('pipeline: a closed or merged MR skips automatic review', async () => {
   const ciReader = new FakeVcsCiReader();
   const { dispatch, calls } = recordingDispatch();
   const waiting: ReviewJob[] = [];
@@ -305,10 +305,52 @@ void test('pipeline: a closed or merged MR never retargets @mira review', async 
   });
   for (const state of ['closed', 'merged']) {
     ciReader.snapshot = { state, headSha: 'sha-b', description: '', jobs: [] };
-    await handle({ ...job, trigger: 'chatops' });
+    await handle({ ...job, trigger: 'open' });
   }
   assert.deepEqual(calls, []);
   assert.deepEqual(waiting, []);
+});
+
+void test('pipeline: @mira review still runs on a closed or merged MR', async () => {
+  const ciReader = new FakeVcsCiReader();
+  const { dispatch, calls } = recordingDispatch();
+  const waiting: ReviewJob[] = [];
+  const { handle } = openPipeline({
+    dispatch,
+    ciReader,
+    onWaiting: (retry) => waiting.push(retry),
+  });
+  for (const state of ['closed', 'merged'] as const) {
+    ciReader.snapshot = {
+      state,
+      headSha: job.headSha,
+      description: '',
+      jobs: [],
+      pipelineStatus: 'success',
+    };
+    const request = { ...job, trigger: 'chatops' as const, ackNoteId: 7 };
+    await handle(request);
+    assert.deepEqual(calls.at(-1)?.job, request);
+  }
+  assert.equal(calls.length, 2);
+  assert.deepEqual(waiting, []);
+});
+
+void test('pipeline: @mira review on a closed MR follows the current head', async () => {
+  const ciReader = new FakeVcsCiReader();
+  ciReader.snapshot = {
+    state: 'closed',
+    headSha: 'sha-b',
+    description: '',
+    jobs: [],
+    pipelineStatus: 'success',
+  };
+  const { dispatch, calls } = recordingDispatch();
+  const { handle } = openPipeline({ dispatch, ciReader });
+  const request = { ...job, trigger: 'chatops' as const, ackNoteId: 7 };
+  await handle(request);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0]?.job, { ...request, headSha: 'sha-b' });
 });
 
 void test('pipeline: waits on required CI without dispatching or recording', async () => {

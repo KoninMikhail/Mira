@@ -157,7 +157,8 @@ The SQLite query (`MR_REVIEW`) matches all five key fields.
 A repeat webhook/poll for the same SHA after a successful `record` →
 `review.skip.seen`.
 `@mira review` (`chatops`) and the CLI (`manual`) bypass `seen` and overwrite
-the result (`review.rereview`).
+the result (`review.rereview`). They also run on a closed or merged MR;
+automatic triggers skip that MR as stale.
 
 ### Finding fingerprint (publishing)
 

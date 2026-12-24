@@ -60,7 +60,8 @@ export function readiness(snapshot: PresenceSnapshot, timedOut = false): Readine
   const merge = mergeState(snapshot);
   const ciAllows = ['green', 'warning', 'none'].includes(ci);
   const mergeAllows = ['mergeable', 'not_approved', 'discussions_not_resolved'].includes(merge);
-  const canApprove = !snapshot.draft && ciAllows && mergeAllows;
+  const open = !snapshot.state || snapshot.state === 'opened';
+  const canApprove = open && !snapshot.draft && ciAllows && mergeAllows;
   return {
     ci,
     merge,

@@ -301,7 +301,9 @@ async function classifyPresence(
 
   try {
     const snapshot = await deps.ciReader.getPresenceSnapshot(job.projectId, job.mrIid, job.headSha);
-    if (snapshot.state && snapshot.state !== 'opened')
+    const closed = snapshot.state && snapshot.state !== 'opened';
+    // Automatic review stops on a closed MR. `@mira review` / CLI still run.
+    if (closed && !isExplicitReview(job.trigger))
       return { kind: undefined, description: '', jobs: [], stale: true };
     if (job.conflictSha && (!snapshot.state || !snapshot.headSha))
       return { kind: undefined, description: '', jobs: [] };
