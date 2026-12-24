@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.3](https://github.com/KoninMikhail/Mira/compare/v0.2.2...v0.2.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **chatops:** keep follow-up questions grounded in the original discussion ([8a0960a](https://github.com/KoninMikhail/Mira/commit/8a0960a8c621fa41d25582dfc7470d93a73d33b4))
+* **chatops:** keep follow-up questions grounded in the original discussion ([2fce245](https://github.com/KoninMikhail/Mira/commit/2fce2458faff80c593a12974df27bca073a809ae))
+
 ## [0.2.2](https://github.com/KoninMikhail/Mira/compare/v0.2.1...v0.2.2) (2026-12-24)
 
 
