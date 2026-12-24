@@ -7,6 +7,7 @@ import {
   type IntentRouting,
   type ReplyOutput,
 } from '../../contracts/worker/index.ts';
+import { errorMessage } from '../../shared/lib/errors/index.ts';
 import { isPresent } from '../../shared/lib/guards/index.ts';
 import {
   classifyNote,
@@ -117,13 +118,14 @@ export async function handleMrNote(note: IncomingMrNote, deps: HandleMrNoteDeps)
   const turn = intentTurn(note);
   const memory = deps.intentMemory;
   const canRoute = memory && turn && deps.publishReplies;
+  const missingDiscussion = note.discussionId !== undefined && !discussion;
   if (canRoute) {
-    if (intent.kind === 'chat') {
+    if (intent.kind === 'chat' && !missingDiscussion) {
       const plan = await startIntent(note, discussion, deps, memory, turn);
       await executePlan(note, discussion, deps, plan);
       return;
     }
-    // An intervening explicit command also supersedes a pending question.
+    // Even a failed lookup supersedes a pending question and must not reply twice.
     const previous = await memory.advance(turn, deps.now());
     if (previous === 'duplicate')
       return;
@@ -138,6 +140,12 @@ export async function handleMrNote(note: IncomingMrNote, deps: HandleMrNoteDeps)
   if (intent.kind === 'unknown') {
     await answerUnknown(note, discussion, deps);
     return;
+  }
+
+  if (missingDiscussion) {
+    const { locale } = deps.resolvePolicy(note.projectId);
+    const text = deps.translator.text(locale, 'chatops', 'discussionUnavailable');
+    return postChatAnswer(note, discussion, deps, text);
   }
 
   await dispatchAssistant(note, intent.channel, discussion, deps);
@@ -246,20 +254,24 @@ async function loadDiscussion(
   if (note.discussionId === undefined)
     return undefined;
 
-  try {
-    return await deps.writer.getDiscussion(note.projectId, note.mrIid, note.discussionId);
-  } catch (cause) {
-    deps.logger.warn('assistant.discussion.missing', {
-      project_id: note.projectId,
-      mr_iid: note.mrIid,
-      discussion_id: note.discussionId,
-      error: cause instanceof Error
-        ? cause.message
-        : String(cause),
-    });
-
-    return undefined;
-  }
+  for (let attempt = 1; attempt <= 2; attempt++)
+    try {
+      return await deps.writer.getDiscussion(note.projectId, note.mrIid, note.discussionId);
+    } catch (cause) {
+      deps.logger.warn(
+        attempt === 1
+          ? 'assistant.discussion.retry'
+          : 'assistant.discussion.missing',
+        {
+          project_id: note.projectId,
+          mr_iid: note.mrIid,
+          discussion_id: note.discussionId,
+          note_id: note.noteId,
+          error: errorMessage(cause),
+        },
+      );
+    }
+  return undefined;
 }
 
 function discussionIdOf(

@@ -43,6 +43,7 @@ export async function runAssistant(
     promptMrView(command, undefined),
     input,
     command.policy.ignoredGlobs,
+    diff,
   );
   const user = `${rendered}\n\n# Unified diff\n${diff}${extraTail}${rules}`;
   const catalog = usableTools(ctx);
