@@ -215,7 +215,9 @@ export function createResultHandler(deps: ResultHandlerDeps): ResultHandler {
       : await publicationSnapshot(deps, record);
     const closed = snapshot?.state && snapshot.state !== 'opened';
     const stale = moved || (snapshot?.headSha && snapshot.headSha !== result.headSha);
-    if (closed || stale) {
+    // A finished automatic review is dropped after close/merge. An explicit
+    // `@mira review` still publishes: the user asked for this SHA.
+    if (stale || (closed && !explicitReview(record))) {
       await deps.ledger.finish(
         record.commandId,
         record.attempt,
@@ -253,7 +255,8 @@ export function createResultHandler(deps: ResultHandlerDeps): ResultHandler {
     }
     if (isPresent(reviewKey))
       await deps.store.record(reviewKey, result.outcome.output);
-    if (deps.watches && status && !isUnavailableReview(result.outcome.output)) {
+    const tracking = !snapshot?.state || snapshot.state === 'opened';
+    if (deps.watches && status && tracking && !isUnavailableReview(result.outcome.output)) {
       await deps.watches.cancelWait(job);
       await deps.watches.schedule(
         {

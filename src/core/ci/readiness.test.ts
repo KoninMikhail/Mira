@@ -40,3 +40,8 @@ void test('has_conflicts=false while GitLab checks mergeability is not approval'
   assert.equal(readiness({ ...snapshot, hasConflicts: true }).merge, 'conflict');
   assert.equal(readiness({ ...snapshot, mergeStatus: 'not_approved' }).canApprove, true);
 });
+
+void test('a closed or merged MR is never eligible for approval', () => {
+  for (const state of ['closed', 'merged'])
+    assert.equal(readiness({ ...snapshot, state }).canApprove, false);
+});

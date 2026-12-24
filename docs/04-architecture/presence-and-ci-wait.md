@@ -16,11 +16,13 @@ for required jobs. Mira edits the same WAIT note with progress and a `@mira revi
 shortcut. Manual and ChatOps runs read available CI evidence, including failure
 logs, without waiting or adding a CI suffix to their review key.
 
-`@mira review` targets the open MR, not the SHA from the note webhook. If the
-head changed in the queue, Mira reads CI again for the current head. Another
-push during preparation or a mismatch at dispatch retries the same request
-within the original 30-minute diff-ref deadline. Once dispatched, the review
-is pinned to its SHA: results for a superseded head are not published.
+`@mira review` targets the MR, not the SHA from the note webhook, including a
+closed or merged MR. If the head changed in the queue, Mira reads CI again for
+the current head. Another push during preparation or a mismatch at dispatch
+retries the same request within the original 30-minute diff-ref deadline. Once
+dispatched, the review is pinned to its SHA: results for a superseded head are
+not published. An automatic review that finishes after the MR is closed or
+merged is dropped; an explicit `@mira review` still publishes.
 
 Postgres `mr_ci_watch` holds the original job and enqueue time. Pipeline events
 and MR updates wake a watch, never directly enqueue a review. For branch pipelines
@@ -36,9 +38,10 @@ defers automatic review before CI classification can trigger dispatch. The wait
 keeps `conflictSha` in its job JSON, even when a push changes the head. GitLab
 errors and pending merge checks do not count as resolution. After resolution
 Mira starts a fresh CI wait budget for the current head, even with push reviews
-disabled. An explicit `@mira review` takes over without waiting for resolution.
-Closed and merged MRs retire the wait. A completed review stays on the separate
-status-only path and does not restart when the conflict disappears.
+disabled. An explicit `@mira review` takes over without waiting for resolution,
+including on a closed or merged MR. Automatic waits retire when the MR is
+closed or merged. A completed review stays on the separate status-only path
+and does not restart when the conflict disappears.
 
 Mira posts a separate marked conflict notice. On resumption it only deletes
 standalone, single-note discussions authored by the known bot with an exact

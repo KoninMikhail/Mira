@@ -25,6 +25,7 @@ import type { RecordedLog } from '../dispatch/recording-logger.ts';
 import { resultHarness } from '../dispatch/result-harness.ts';
 import { sampleDiffRefs } from '../dispatch/sample-diff-refs.ts';
 import { sampleReviewKey } from '../dispatch/sample-review-key.ts';
+import { FakeVcsCiReader } from '../ports/fakes/index.ts';
 import type { CommandMeta, CommandRecord } from '../ports/index.ts';
 import { unavailableReviewResult } from '../unavailable-review.ts';
 import type { ResultDisposition } from './handle-result.ts';
@@ -213,6 +214,29 @@ void test('a review whose head moved is stale and unpublished', async () => {
   assert.equal(await harness.handler.handle(ok(reviewCmd, review)), 'stale-head');
   assert.deepEqual(harness.publisher.published, []);
   assert.equal((await row(harness, 'r1')).status, 'stale');
+});
+
+void test('an automatic review is unpublished when the MR is closed', async () => {
+  const ciReader = new FakeVcsCiReader();
+  ciReader.snapshot = { state: 'closed', headSha: head, description: '', jobs: [] };
+  const harness = resultHarness({ ciReader });
+  await seed(harness, reviewCmd, meta);
+  assert.equal(await harness.handler.handle(ok(reviewCmd, review)), 'stale-head');
+  assert.deepEqual(harness.publisher.published, []);
+  assert.equal((await row(harness, 'r1')).status, 'stale');
+});
+
+void test('an explicit review is published when the MR is closed or merged', async () => {
+  for (const state of ['closed', 'merged'] as const) {
+    const ciReader = new FakeVcsCiReader();
+    ciReader.snapshot = { state, headSha: head, description: '', jobs: [] };
+    const harness = resultHarness({ ciReader });
+    await seed(harness, reviewCmd, { ...meta, trigger: 'chatops' });
+    assert.equal(await harness.handler.handle(ok(reviewCmd, review)), 'published');
+    assert.equal(harness.publisher.published.length, 1);
+    assert.equal(harness.publisher.published[0]?.freshSummary, true);
+    assert.equal((await row(harness, 'r1')).status, 'succeeded');
+  }
 });
 
 void test('missing diff refs do not block publication', async () => {

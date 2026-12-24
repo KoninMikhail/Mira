@@ -57,8 +57,7 @@ export class GitLabCiReader implements VcsCiReader {
     const mr = await this.#client.get<GitLabMergeRequestLite>(mrPath);
     const snapshot = mrSnapshot(mr);
     const moved = mr.sha && mr.sha !== sha;
-    const closed = mr.state && mr.state !== 'opened';
-    if (moved || closed)
+    if (moved)
       return snapshot;
 
     try {

@@ -121,7 +121,7 @@ Command parser: `src/core/chatops/parse-chat-ops.ts`. Note router: `classifyNote
 
 | Command | Action |
 | --- | --- |
-| `@mira review` | Enqueue a job with `trigger=chatops` and the current `headSha`. Bypasses `seen` — a re-review of the same SHA |
+| `@mira review` | Enqueue a job with `trigger=chatops` and the current `headSha`. Bypasses `seen` — a re-review of the same SHA, including on a closed or merged MR |
 | `@mira review --full` | `{ kind: 'review', full: true }` — the scope is the full MR |
 | `@mira ревью` / «давай новое ревью» and other imperatives around `ревью`/`review` | The same `{ kind: 'review' }` |
 | `@mira ignore <fingerprint>` | `IgnoreStore.ignore` — do not publish the finding again |

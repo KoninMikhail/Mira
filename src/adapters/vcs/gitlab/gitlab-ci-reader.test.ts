@@ -160,6 +160,28 @@ void test('a CI API failure preserves the MR status instead of claiming no CI', 
   assert.equal(snapshot.mergeStatus, 'checking');
 });
 
+void test('a closed MR still loads CI jobs for the requested SHA', async () => {
+  const fakeFetch: typeof fetch = (input) => {
+    const parsed = new URL(urlOf(input));
+    if (parsed.pathname.endsWith('/merge_requests/7') && !parsed.pathname.includes('/pipelines'))
+      return Promise.resolve(
+        jsonResponse({ sha: 'head-sha', state: 'closed', description: 'done' }),
+      );
+    if (parsed.pathname.endsWith('/merge_requests/7/pipelines'))
+      return Promise.resolve(jsonResponse([{ id: 12, sha: 'head-sha', status: 'success' }]));
+    if (parsed.pathname.endsWith('/pipelines/12/jobs'))
+      return Promise.resolve(
+        jsonResponse([{ id: 1, name: 'test', status: 'success', when: 'on_success' }]),
+      );
+    return Promise.reject(new Error(`unexpected url: ${urlOf(input)}`));
+  };
+  const reader = GitLabCiReader.fromConfig({ baseUrl: BASE, token: TOKEN }, { fetch: fakeFetch });
+  const snap = await reader.getPresenceSnapshot('group/app', 7, 'head-sha');
+  assert.equal(snap.state, 'closed');
+  assert.equal(snap.jobs.length, 1);
+  assert.equal(snap.jobs[0]?.status, 'success');
+});
+
 void test('getJobTrace: fetches plain-text job log', async () => {
   const fakeFetch: typeof fetch = (input) => {
     const url = urlOf(input);
