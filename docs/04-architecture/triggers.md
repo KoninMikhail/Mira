@@ -211,6 +211,14 @@ classifier. These count routing decisions, not completed model calls or accuracy
 Completed summaries and findings include short examples of how to ask. A
 follow-up is a new `reply` command. Only messages before the question enter
 the history; the original question (including snippets) is sent separately.
+If reading a supplied discussion ID fails, core retries once. On a second
+failure it replies in place asking the user to retry, without routing the
+question as a new MR conversation. Explicit commands still work.
+
+For thread replies the worker separates the opening comment from later turns.
+It highlights up to nine lines from the current diff at the original location,
+using the finding heading for non-inline findings. If the location no longer
+matches a hunk, the worker keeps the discussion and full diff without an excerpt.
 The worker checks the specific issue against the head at dispatch, not the
 old anchor or the note webhook SHA. This does not resolve the thread, change
 approval or enqueue a review. To force another review, use `@mira review`.

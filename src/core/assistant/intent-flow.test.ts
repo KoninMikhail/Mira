@@ -75,6 +75,7 @@ function setup() {
   for (const kind of ['review', 'reply', 'rewrite'])
     translator.setList('en', 'chatops', `queued.${kind}`, [kind]);
   translator.setList('en', 'chatops', 'ignore', ['hidden']);
+  translator.setText('en', 'chatops', 'discussionUnavailable', 'Discussion unavailable');
   translator.setText('en', 'publisher', 'readiness.ci.red', 'Required check failed');
   translator.setText('en', 'publisher', 'readiness.progress', '{{passed}}/{{total}}');
   translator.setText('en', 'publisher', 'readiness.warnings', 'Optional: {{warnings}}');
@@ -134,6 +135,23 @@ function setup() {
   }
   return { send, decide, notes, jobs, rows, ignoreStore, bus, ciReader, chat };
 }
+
+test('a failed lookup bypasses intent routing and a redelivery cannot post twice', async () => {
+  const { chat, send, bus, notes, jobs } = setup();
+  const read = chat.writer.getDiscussion.bind(chat.writer);
+  chat.writer.getDiscussion = async () => {
+    throw new Error('unavailable');
+  };
+  await send('@mira предложи своё исправление', 5905);
+  chat.writer.getDiscussion = read;
+  await send('@mira предложи своё исправление', 5905);
+
+  assert.deepEqual(jobs, []);
+  assert.deepEqual(bus.published, []);
+  const replies = await notes();
+  assert.equal(replies.length, 1);
+  assert.match(replies[0]?.body ?? '', /Discussion unavailable/);
+});
 
 test('confirm once, route a paraphrase locally, then invalidate on correction', async () => {
   const { send, decide, notes, jobs, rows, bus } = setup();

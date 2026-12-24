@@ -109,8 +109,54 @@ void test('reply returns the trimmed body and renders the thread prompt', async 
   assert.equal(handler.needsWorkspace, true);
   assert.deepEqual(result.output, { body: 'Because.' });
   assert.deepEqual(result.degradations, []);
-  assert.equal(user, 'K=thread U=Why? T=- **mira**\nFinding text\n\n# Unified diff\nDIFFRULES');
+  assert.equal(
+    user,
+    'K=thread U=Why? T=### Original discussion\n\n- **mira**\nFinding text\n\n# Unified diff\nDIFFRULES',
+  );
   assert.equal(user.includes('# CI status'), false);
+});
+
+void test('a short follow-up puts the original finding and matching code beside the question', async () => {
+  const { ctx, llm } = harness({ steps: ['{"intent":"suggest","mode":"run"}', 'Fix'] });
+  const command = sampleRoutedReply();
+  command.payload.question.body =
+    '@mira предложи своё исправление\n\nOriginal discussion location: resources/css/app.scss:2616';
+  command.payload.thread = [
+    { role: 'mira', body: '.switch-inline span affects .el-switch__core' },
+    { role: 'user', body: 'Only in forms?' },
+  ];
+  const diff = [
+    'diff --git a/other.scss b/other.scss',
+    '@@ -2616 +2616 @@',
+    '-other',
+    '+unrelated',
+    'diff --git a/resources/css/app.scss b/resources/css/app.scss',
+    '@@ -1 +1 @@',
+    '-old',
+    '+unrelated',
+    '@@ -2615,2 +2615,2 @@',
+    ' .switch-inline {',
+    '-  label { display: inline }',
+    '+  span { display: inline !important }',
+  ].join('\n');
+  await createReplyHandler().handle({
+    ...ctx,
+    command,
+    workspace: new FakeWorkspace({ diff }),
+    harness: testHarnessPack({
+      files: { 'prompts/intent.md': 'classify', 'prompts/assistant.md': TEMPLATE },
+    }),
+  });
+  const prompt = llm.tasks[1]?.messages[1]?.content ?? '';
+  const [dialogue, fullDiff] = prompt.split('\n\n# Unified diff\n');
+  assert.ok(dialogue);
+  assert.match(dialogue, /@mira предложи своё исправление/);
+  assert.match(
+    dialogue,
+    /Original discussion.*\.el-switch__core.*Current diff.*span \{ display: inline !important.*Only in forms\?/s,
+  );
+  assert.doesNotMatch(dialogue, /unrelated/);
+  assert.ok(fullDiff?.startsWith(diff));
 });
 
 void test('reply renders a root channel as chat.kind', async () => {
@@ -130,7 +176,7 @@ void test('reply inserts the CI section between the diff and the rules', async (
   const user = userContent(llm);
   assert.equal(
     user,
-    'K=thread U=Why? T=- **mira**\nFinding text\n\n# Unified diff\nDIFF\n\n# CI status\nred\n- test (failed)\n```\nboom\n```RULES',
+    'K=thread U=Why? T=### Original discussion\n\n- **mira**\nFinding text\n\n# Unified diff\nDIFF\n\n# CI status\nred\n- test (failed)\n```\nboom\n```RULES',
   );
 });
 

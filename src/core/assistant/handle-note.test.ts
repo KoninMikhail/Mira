@@ -26,6 +26,7 @@ function translator(): FakeTranslator {
   return new FakeTranslator()
     .setText('ru', 'chatops', 'modelFallback', 'модельке')
     .setText('ru', 'chatops', 'errorFooter', 'Тегни снова.')
+    .setText('ru', 'chatops', 'discussionUnavailable', 'Could not load the discussion.')
     .setText('ru', 'chatops', 'help', 'Команды Mira: review, ignore.')
     .setText('ru', 'chatops', 'status.idle', 'Сейчас ничего не запущено.')
     .setText('ru', 'chatops', 'status.running', 'В работе: {{count}}.')
@@ -227,6 +228,65 @@ describe('handleMrNote', () => {
     assert.deepEqual(deps.calls, []);
     assert.deepEqual(deps.jobs, []);
     assert.deepEqual(await deps.writer.listNotes('group/app', 7), []);
+  });
+
+  it('recovers the original switch finding after a transient discussion read failure', async () => {
+    const deps = makeDeps();
+    const body = '@mira предложи своё исправление';
+    const finding = `${findingMarker('ab'.repeat(32))}\n.switch-inline span affects .el-switch__core`;
+    deps.writer.seedDiscussion('group/app', 7, {
+      id: 'd1',
+      resolved: false,
+      individualNote: false,
+      notes: [
+        {
+          id: 5896,
+          author: 'mira',
+          body: finding,
+          system: false,
+          position: { path: 'resources/css/app.scss', line: 2616 },
+        },
+        { id: 5905, author: 'dev', body, system: false },
+      ],
+    });
+    const read = deps.writer.getDiscussion.bind(deps.writer);
+    deps.writer.getDiscussion = async () => {
+      deps.writer.getDiscussion = read;
+      throw new Error('temporarily unavailable');
+    };
+
+    await handleMrNote(baseNote({ body, discussionId: 'd1', noteId: 5905 }), deps);
+
+    assert.equal(deps.calls.length, 1);
+    const call = deps.calls[0];
+    assert.equal(call?.channel, 'thread');
+    assert.deepEqual(call.thread, [{ role: 'mira', author: 'mira', body: finding }]);
+    assert.equal(
+      call.note.body,
+      `${body}\n\nOriginal discussion location: resources/css/app.scss:2616`,
+    );
+    assert.equal((await read('group/app', 7, 'd1')).notes.length, 3);
+  });
+
+  it('answers in place without a root chat or review after two failed reads', async () => {
+    const deps = makeDeps();
+    seedFindingThread(deps.writer);
+    let reads = 0;
+    deps.writer.getDiscussion = async () => {
+      reads += 1;
+      throw new Error('unavailable');
+    };
+    await handleMrNote(
+      baseNote({ body: '@mira предложи своё исправление', discussionId: 'd1', noteId: 5905 }),
+      deps,
+    );
+
+    assert.equal(reads, 2);
+    assert.deepEqual(deps.calls, []);
+    assert.deepEqual(deps.jobs, []);
+    const [discussion] = await deps.writer.listDiscussions('group/app', 7);
+    assert.equal(discussion?.notes.length, 2);
+    assert.equal(discussion.notes[1]?.body, `${REPLY_MARKER}\n\nCould not load the discussion.`);
   });
 
   it('checks one fix in a human thread with its anchor and only the preceding conversation', async () => {
