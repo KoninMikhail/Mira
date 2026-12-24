@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.2](https://github.com/KoninMikhail/Mira/compare/v0.2.1...v0.2.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **core:** run explicit review on closed merge requests ([b825966](https://github.com/KoninMikhail/Mira/commit/b825966a0ad1a2a6ce9a22a2ad11d91d22bc9798))
+* **core:** run explicit review on closed merge requests ([a99c29d](https://github.com/KoninMikhail/Mira/commit/a99c29deb9a56e0270344a0360dcb0641e36bfe4))
+
 ## [0.2.1](https://github.com/KoninMikhail/Mira/compare/v0.2.0...v0.2.1) (2026-12-23)
 
 
