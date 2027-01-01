@@ -38,7 +38,7 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "oxfmt": "^0.83.0",
-    "oxlint": "^1.98.0",
+    "oxlint": "^1.100.0",
     "oxlint-plugin-legibility": "0.0.5",
     "type-fest": "^6.0.3",
     "typescript": "^6.0.3"
